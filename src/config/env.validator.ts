@@ -1,5 +1,16 @@
 import { plainToInstance } from 'class-transformer';
-import { IsInt, IsNumber, IsString, Matches, Max, Min, validateSync } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Matches,
+  Max,
+  Min,
+  validateSync,
+} from 'class-validator';
 
 class EnvironmentVariables {
   @IsNumber()
@@ -13,6 +24,19 @@ class EnvironmentVariables {
   @Min(1)
   @Max(65535)
   REDIS_PORT: number;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  OPENAI_API_KEY?: string;
+
+  @IsOptional()
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
+  OPENAI_BASE_URL?: string;
+
+  @IsInt()
+  @Min(1000)
+  PROVIDER_TIMEOUT_MS: number = 60_000;
 }
 
 export function validate(config: Record<string, unknown>): EnvironmentVariables {

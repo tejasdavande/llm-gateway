@@ -19,4 +19,21 @@ describe('validate', () => {
   it('rejects a port out of range', () => {
     expect(() => validate({ ...valid, REDIS_PORT: '70000' })).toThrow(/REDIS_PORT/);
   });
+
+  it('defaults the provider timeout and leaves openai off', () => {
+    expect(validate(valid)).toMatchObject({ PROVIDER_TIMEOUT_MS: 60_000 });
+    expect(validate(valid).OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it('converts the provider timeout', () => {
+    expect(validate({ ...valid, PROVIDER_TIMEOUT_MS: '5000' })).toMatchObject({
+      PROVIDER_TIMEOUT_MS: 5000,
+    });
+  });
+
+  it('rejects an openai base url that is not http', () => {
+    expect(() => validate({ ...valid, OPENAI_BASE_URL: 'ftp://example.com' })).toThrow(
+      /OPENAI_BASE_URL/
+    );
+  });
 });
