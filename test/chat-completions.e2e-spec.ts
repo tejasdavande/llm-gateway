@@ -1,23 +1,28 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/setup-app';
+import { DEFAULT_FAKE_CLAUDE_ANSWER, FakeAnthropic } from './fake-anthropic';
 import { DEFAULT_FAKE_ANSWER, FakeOpenAi } from './fake-openai';
 
 describe('POST /v1/chat/completions (e2e)', () => {
   const fake = new FakeOpenAi();
+  const claude = new FakeAnthropic();
   let app: INestApplication;
 
   const complete = (body: object) =>
     request(app.getHttpServer()).post('/v1/chat/completions').send(body);
 
   beforeAll(async () => {
-    await fake.start();
+    await Promise.all([fake.start(), claude.start()]);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(OpenAI)
       .useValue(new OpenAI({ apiKey: 'sk-test', baseURL: fake.baseUrl, maxRetries: 0 }))
+      .overrideProvider(Anthropic)
+      .useValue(new Anthropic({ apiKey: 'sk-ant-test', baseURL: claude.baseUrl, maxRetries: 0 }))
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -27,7 +32,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
 
   afterAll(async () => {
     await app.close();
-    await fake.stop();
+    await Promise.all([fake.stop(), claude.stop()]);
   });
 
   it('answers through openai and reports token usage', async () => {
@@ -58,6 +63,43 @@ describe('POST /v1/chat/completions (e2e)', () => {
       max_completion_tokens: 64,
       temperature: 0,
     });
+  });
+
+  it('answers through anthropic in the same response shape', async () => {
+    const res = await complete({
+      model: 'anthropic/claude-sonnet-5-5',
+      messages: [
+        { role: 'system', content: 'Be brief.' },
+        { role: 'user', content: 'Say hello' },
+      ],
+      temperature: 0.5,
+    }).expect(200);
+
+    expect(res.body).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5-fake',
+      content: DEFAULT_FAKE_CLAUDE_ANSWER,
+      finishReason: 'stop',
+      usage: { inputTokens: 4, outputTokens: 5 },
+    });
+    expect(claude.requests.at(-1)).toEqual({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 4096,
+      system: 'Be brief.',
+      messages: [{ role: 'user', content: 'Say hello' }],
+    });
+  });
+
+  it('returns 502 when anthropic is overloaded', async () => {
+    claude.failNext(529);
+
+    const res = await complete({
+      model: 'anthropic/claude-sonnet-5-5',
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(502);
+
+    expect(res.body.message).toBe('anthropic request failed');
   });
 
   it('returns 502 when openai fails', async () => {

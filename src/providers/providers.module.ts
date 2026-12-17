@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
+import { AnthropicProvider } from './anthropic.provider';
 import { OpenAiProvider } from './openai.provider';
 import { ProviderRegistry } from './provider-registry';
 
@@ -23,7 +25,25 @@ import { ProviderRegistry } from './provider-registry';
         });
       },
     },
+    {
+      provide: Anthropic,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService): Anthropic | null => {
+        const apiKey = config.get<string>('ANTHROPIC_API_KEY');
+        if (!apiKey) {
+          return null;
+        }
+
+        return new Anthropic({
+          apiKey,
+          baseURL: config.get<string>('ANTHROPIC_BASE_URL'),
+          timeout: config.getOrThrow<number>('PROVIDER_TIMEOUT_MS'),
+          maxRetries: 0,
+        });
+      },
+    },
     OpenAiProvider,
+    AnthropicProvider,
     ProviderRegistry,
   ],
   exports: [ProviderRegistry],

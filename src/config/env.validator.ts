@@ -34,6 +34,20 @@ class EnvironmentVariables {
   @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
   OPENAI_BASE_URL?: string;
 
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  ANTHROPIC_API_KEY?: string;
+
+  @IsOptional()
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
+  ANTHROPIC_BASE_URL?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(128_000)
+  ANTHROPIC_MAX_TOKENS: number = 4096;
+
   @IsInt()
   @Min(1000)
   PROVIDER_TIMEOUT_MS: number = 60_000;

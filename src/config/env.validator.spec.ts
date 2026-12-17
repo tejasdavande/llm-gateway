@@ -36,4 +36,9 @@ describe('validate', () => {
       /OPENAI_BASE_URL/
     );
   });
+
+  it('defaults anthropic max tokens and rejects zero', () => {
+    expect(validate(valid)).toMatchObject({ ANTHROPIC_MAX_TOKENS: 4096 });
+    expect(() => validate({ ...valid, ANTHROPIC_MAX_TOKENS: '0' })).toThrow(/ANTHROPIC_MAX_TOKENS/);
+  });
 });

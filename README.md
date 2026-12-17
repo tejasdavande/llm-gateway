@@ -6,7 +6,7 @@ Every backend that calls an LLM ends up rebuilding the same things: a client per
 
 ## Tech stack
 
-Node.js 22, TypeScript, NestJS 11, OpenAI SDK, Redis 7 (ioredis), class-validator, Jest, Docker, GitHub Actions.
+Node.js 22, TypeScript, NestJS 11, OpenAI and Anthropic SDKs, Redis 7 (ioredis), class-validator, Jest, Docker, GitHub Actions.
 
 ## Quick start
 
@@ -46,17 +46,29 @@ curl -X POST http://localhost:3000/v1/chat/completions -H 'content-type: applica
 }
 ```
 
-`model` is `<provider>/<model>`. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000) and `temperature` (0-2) are optional.
+`model` is `<provider>/<model>`, with `openai` or `anthropic` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini` and `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5`. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000) and `temperature` (0-2) are optional.
 
 The response has the same shape for every provider: `finishReason` is `stop`, `length`, `content_filter` or `other`, and `usage` counts input and output tokens as the provider reports them.
 
-A provider is on when its key is set (`OPENAI_API_KEY` for OpenAI). `OPENAI_BASE_URL` points it at any OpenAI-compatible server instead. Requests time out after `PROVIDER_TIMEOUT_MS` (default 60s).
+A provider is on when its key is set (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`). `OPENAI_BASE_URL` points the OpenAI provider at any OpenAI-compatible server instead. Requests time out after `PROVIDER_TIMEOUT_MS` (default 60s).
+
+What differs per provider:
+
+| | OpenAI | Anthropic |
+|---|---|---|
+| `system` messages | sent as messages | joined (blank line between them) into the Messages API's `system` field, wherever they appear |
+| `maxTokens` | optional | required by the API, `ANTHROPIC_MAX_TOKENS` (default 4096) when the caller sends none |
+| `temperature` | sent | dropped, the Messages API has no temperature parameter |
+| `usage.inputTokens` | prompt tokens | input tokens plus prompt-cache reads and writes |
+| `finishReason` | `stop`, `length`, `content_filter` | `end_turn`/`stop_sequence` → `stop`, `max_tokens`/`model_context_window_exceeded` → `length`, `refusal` → `content_filter` |
+
+Other finish reasons (tool calls, a paused turn) come back as `other`.
 
 | Case | Status |
 |---|---|
 | invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
 | the provider rejects the request (400, 404 for an unknown model, 422) | 400, with the provider's message |
-| the provider fails, times out, rate limits or rejects the gateway's key | 502 |
+| the provider fails, times out, is overloaded, rate limits or rejects the gateway's key | 502 |
 
 ## Tests
 
@@ -65,7 +77,7 @@ npm test
 npm run test:e2e
 ```
 
-The e2e tests need Redis on `REDIS_HOST:REDIS_PORT`. They never call a real provider: `test/fake-openai.ts` is a small HTTP server that answers like the OpenAI chat API, and the suites point the OpenAI client at it.
+The e2e tests need Redis on `REDIS_HOST:REDIS_PORT`. They never call a real provider: `test/fake-openai.ts` and `test/fake-anthropic.ts` are small HTTP servers that answer like the OpenAI chat API and the Anthropic Messages API, and the suites point the SDK clients at them.
 
 ## License
 
