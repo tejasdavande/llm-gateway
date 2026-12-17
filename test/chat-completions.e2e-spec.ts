@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { OLLAMA_CLIENT } from '../src/providers/provider-tokens';
 import { setupApp } from '../src/setup-app';
 import { DEFAULT_FAKE_CLAUDE_ANSWER, FakeAnthropic } from './fake-anthropic';
 import { DEFAULT_FAKE_ANSWER, FakeOpenAi } from './fake-openai';
@@ -11,18 +12,21 @@ import { DEFAULT_FAKE_ANSWER, FakeOpenAi } from './fake-openai';
 describe('POST /v1/chat/completions (e2e)', () => {
   const fake = new FakeOpenAi();
   const claude = new FakeAnthropic();
+  const ollama = new FakeOpenAi();
   let app: INestApplication;
 
   const complete = (body: object) =>
     request(app.getHttpServer()).post('/v1/chat/completions').send(body);
 
   beforeAll(async () => {
-    await Promise.all([fake.start(), claude.start()]);
+    await Promise.all([fake.start(), claude.start(), ollama.start()]);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(OpenAI)
       .useValue(new OpenAI({ apiKey: 'sk-test', baseURL: fake.baseUrl, maxRetries: 0 }))
       .overrideProvider(Anthropic)
       .useValue(new Anthropic({ apiKey: 'sk-ant-test', baseURL: claude.baseUrl, maxRetries: 0 }))
+      .overrideProvider(OLLAMA_CLIENT)
+      .useValue(new OpenAI({ apiKey: 'ollama', baseURL: ollama.baseUrl, maxRetries: 0 }))
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -32,7 +36,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
 
   afterAll(async () => {
     await app.close();
-    await Promise.all([fake.stop(), claude.stop()]);
+    await Promise.all([fake.stop(), claude.stop(), ollama.stop()]);
   });
 
   it('answers through openai and reports token usage', async () => {
@@ -102,6 +106,37 @@ describe('POST /v1/chat/completions (e2e)', () => {
     expect(res.body.message).toBe('anthropic request failed');
   });
 
+  it('answers through ollama with max_tokens', async () => {
+    const res = await complete({
+      model: 'ollama/llama3.2:3b',
+      messages: [{ role: 'user', content: 'Say hello' }],
+      maxTokens: 32,
+    }).expect(200);
+
+    expect(res.body).toMatchObject({
+      provider: 'ollama',
+      model: 'llama3.2:3b-fake',
+      content: DEFAULT_FAKE_ANSWER,
+      usage: { inputTokens: 2, outputTokens: 5 },
+    });
+    expect(ollama.chatRequests.at(-1)).toEqual({
+      model: 'llama3.2:3b',
+      messages: [{ role: 'user', content: 'Say hello' }],
+      max_tokens: 32,
+    });
+  });
+
+  it('passes an ollama model that is not pulled back as a 400', async () => {
+    ollama.failNext(404);
+
+    const res = await complete({
+      model: 'ollama/not-pulled:1b',
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(400);
+
+    expect(res.body.message).toMatch(/^ollama rejected the request: 404/);
+  });
+
   it('returns 502 when openai fails', async () => {
     fake.failNext(500);
 
@@ -127,9 +162,12 @@ describe('POST /v1/chat/completions (e2e)', () => {
   it('rejects an unknown provider without calling anything', async () => {
     const before = fake.chatRequests.length;
 
-    await complete({ model: 'acme/model', messages: [{ role: 'user', content: 'hi' }] }).expect(
-      400
-    );
+    const res = await complete({
+      model: 'acme/model',
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(400);
+
+    expect(res.body.message).toBe('unknown provider "acme", use one of: openai, anthropic, ollama');
 
     expect(fake.chatRequests).toHaveLength(before);
   });

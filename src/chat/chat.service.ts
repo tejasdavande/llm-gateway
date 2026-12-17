@@ -18,7 +18,9 @@ export class ChatService {
     const { provider: name, model } = parseModelId(dto.model);
     const provider = this.providers.get(name);
     if (!provider) {
-      throw new BadRequestException(`unknown provider "${name}"`);
+      throw new BadRequestException(
+        `unknown provider "${name}", use one of: ${this.providers.names().join(', ')}`
+      );
     }
     if (!provider.enabled) {
       throw new BadRequestException(`provider "${name}" is not configured`);

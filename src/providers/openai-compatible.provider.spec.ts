@@ -1,10 +1,11 @@
 import OpenAI from 'openai';
-import { OpenAiProvider } from './openai.provider';
+import { OpenAiCompatibleProvider } from './openai-compatible.provider';
 import { ProviderError } from './provider.error';
 
-describe('OpenAiProvider', () => {
+describe('OpenAiCompatibleProvider', () => {
   let create: jest.Mock;
-  let provider: OpenAiProvider;
+  let client: OpenAI;
+  let provider: OpenAiCompatibleProvider;
 
   const completion = (overrides: Partial<OpenAI.ChatCompletion.Choice> = {}) => ({
     id: 'chatcmpl-1',
@@ -22,7 +23,8 @@ describe('OpenAiProvider', () => {
 
   beforeEach(() => {
     create = jest.fn().mockResolvedValue(completion());
-    provider = new OpenAiProvider({ chat: { completions: { create } } } as unknown as OpenAI);
+    client = { chat: { completions: { create } } } as unknown as OpenAI;
+    provider = new OpenAiCompatibleProvider('openai', client);
   });
 
   it('sends the request in openai terms and maps the reply', async () => {
@@ -44,6 +46,28 @@ describe('OpenAiProvider', () => {
       content: 'hello',
       finishReason: 'stop',
       usage: { inputTokens: 12, outputTokens: 3 },
+    });
+  });
+
+  it('sends max_tokens to servers that use the older field', async () => {
+    const ollama = new OpenAiCompatibleProvider('ollama', client, 'max_tokens');
+
+    await ollama.complete({ model: 'llama3.2:3b', messages: [], maxTokens: 50 });
+
+    expect(create).toHaveBeenCalledWith({
+      model: 'llama3.2:3b',
+      messages: [],
+      max_tokens: 50,
+      temperature: undefined,
+    });
+  });
+
+  it('names the provider in its errors', async () => {
+    const ollama = new OpenAiCompatibleProvider('ollama', client, 'max_tokens');
+    create.mockRejectedValue(new OpenAI.APIConnectionError({ message: 'Connection error.' }));
+
+    await expect(ollama.complete({ model: 'm', messages: [] })).rejects.toMatchObject({
+      provider: 'ollama',
     });
   });
 
@@ -92,7 +116,7 @@ describe('OpenAiProvider', () => {
   });
 
   it('is disabled without a client', async () => {
-    const disabled = new OpenAiProvider(null);
+    const disabled = new OpenAiCompatibleProvider('openai', null);
 
     expect(disabled.enabled).toBe(false);
     await expect(disabled.complete({ model: 'm', messages: [] })).rejects.toBeInstanceOf(

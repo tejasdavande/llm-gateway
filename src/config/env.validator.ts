@@ -48,6 +48,10 @@ class EnvironmentVariables {
   @Max(128_000)
   ANTHROPIC_MAX_TOKENS: number = 4096;
 
+  @IsOptional()
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
+  OLLAMA_BASE_URL?: string;
+
   @IsInt()
   @Min(1000)
   PROVIDER_TIMEOUT_MS: number = 60_000;

@@ -1,4 +1,3 @@
-import { Inject, Injectable } from '@nestjs/common';
 import OpenAI from 'openai';
 import { errorReason } from '../common/error-reason';
 import { CompletionRequest, CompletionResult, FinishReason, LlmProvider } from './llm-provider';
@@ -10,11 +9,16 @@ const FINISH_REASONS: Record<string, FinishReason> = {
   content_filter: 'content_filter',
 };
 
-@Injectable()
-export class OpenAiProvider implements LlmProvider {
-  readonly name = 'openai';
+export type MaxTokensField = 'max_completion_tokens' | 'max_tokens';
 
-  constructor(@Inject(OpenAI) private readonly client: OpenAI | null) {}
+// OpenAI and servers that speak its chat API (Ollama). Older servers only know max_tokens, which
+// OpenAI deprecated in favour of max_completion_tokens, hence the field option.
+export class OpenAiCompatibleProvider implements LlmProvider {
+  constructor(
+    readonly name: string,
+    private readonly client: OpenAI | null,
+    private readonly maxTokensField: MaxTokensField = 'max_completion_tokens'
+  ) {}
 
   get enabled(): boolean {
     return this.client !== null;
@@ -22,7 +26,7 @@ export class OpenAiProvider implements LlmProvider {
 
   async complete(request: CompletionRequest): Promise<CompletionResult> {
     if (!this.client) {
-      throw new ProviderError(this.name, 'openai is not configured', 503);
+      throw new ProviderError(this.name, `${this.name} is not configured`, 503);
     }
 
     let completion: OpenAI.ChatCompletion;
@@ -30,7 +34,7 @@ export class OpenAiProvider implements LlmProvider {
       completion = await this.client.chat.completions.create({
         model: request.model,
         messages: request.messages,
-        max_completion_tokens: request.maxTokens,
+        [this.maxTokensField]: request.maxTokens,
         temperature: request.temperature,
       });
     } catch (error) {
@@ -40,7 +44,7 @@ export class OpenAiProvider implements LlmProvider {
 
     const choice = completion.choices[0];
     if (!choice) {
-      throw new ProviderError(this.name, 'openai returned no choices', 502);
+      throw new ProviderError(this.name, `${this.name} returned no choices`, 502);
     }
 
     return {

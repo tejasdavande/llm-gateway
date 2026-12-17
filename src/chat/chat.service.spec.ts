@@ -26,6 +26,7 @@ describe('ChatService', () => {
     };
     const registry = {
       get: (name: string) => (name === 'openai' ? (provider as LlmProvider) : undefined),
+      names: () => ['openai', 'anthropic'],
     };
     service = new ChatService(registry as ProviderRegistry);
   });
@@ -45,7 +46,7 @@ describe('ChatService', () => {
 
   it('rejects an unknown provider', async () => {
     await expect(service.complete({ ...request, model: 'acme/model' })).rejects.toThrow(
-      new BadRequestException('unknown provider "acme"')
+      new BadRequestException('unknown provider "acme", use one of: openai, anthropic')
     );
   });
 
