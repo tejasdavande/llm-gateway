@@ -50,13 +50,14 @@ export class FakeOpenAi {
       return send(res, 404, { error: { message: `no route ${req.method} ${req.url}` } });
     }
 
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as FakeChatRequest;
+    this.chatRequests.push(body);
+
     const status = this.failures.shift();
     if (status) {
       return send(res, status, { error: { message: `fake failure ${status}` } });
     }
 
-    const body = JSON.parse(Buffer.concat(chunks).toString()) as FakeChatRequest;
-    this.chatRequests.push(body);
     const answer = this.answers.shift() ?? DEFAULT_FAKE_ANSWER;
     const promptTokens = body.messages.reduce((sum, m) => sum + countWords(m.content), 0);
     const completionTokens = countWords(answer);

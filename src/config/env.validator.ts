@@ -55,6 +55,16 @@ class EnvironmentVariables {
   @IsInt()
   @Min(1000)
   PROVIDER_TIMEOUT_MS: number = 60_000;
+
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  PROVIDER_MAX_RETRIES: number = 2;
+
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  PROVIDER_RETRY_BASE_MS: number = 500;
 }
 
 export function validate(config: Record<string, unknown>): EnvironmentVariables {

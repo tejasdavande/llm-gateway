@@ -95,8 +95,9 @@ describe('POST /v1/chat/completions (e2e)', () => {
     });
   });
 
-  it('returns 502 when anthropic is overloaded', async () => {
-    claude.failNext(529);
+  it('returns 502 when anthropic stays overloaded through every retry', async () => {
+    claude.failNext(529, 529, 529);
+    const before = claude.requests.length;
 
     const res = await complete({
       model: 'anthropic/claude-sonnet-5-5',
@@ -104,6 +105,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
     }).expect(502);
 
     expect(res.body.message).toBe('anthropic request failed');
+    expect(claude.requests).toHaveLength(before + 3);
   });
 
   it('answers through ollama with max_tokens', async () => {
@@ -137,8 +139,22 @@ describe('POST /v1/chat/completions (e2e)', () => {
     expect(res.body.message).toMatch(/^ollama rejected the request: 404/);
   });
 
-  it('returns 502 when openai fails', async () => {
-    fake.failNext(500);
+  it('retries a failed openai call and answers', async () => {
+    fake.failNext(503, 429);
+    const before = fake.chatRequests.length;
+
+    const res = await complete({
+      model: 'openai/gpt-4.1-mini',
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(200);
+
+    expect(res.body.content).toBe(DEFAULT_FAKE_ANSWER);
+    expect(fake.chatRequests).toHaveLength(before + 3);
+  });
+
+  it('returns 502 once openai fails every retry', async () => {
+    fake.failNext(500, 500, 500);
+    const before = fake.chatRequests.length;
 
     const res = await complete({
       model: 'openai/gpt-4.1-mini',
@@ -146,10 +162,24 @@ describe('POST /v1/chat/completions (e2e)', () => {
     }).expect(502);
 
     expect(res.body.message).toBe('openai request failed');
+    expect(fake.chatRequests).toHaveLength(before + 3);
+  });
+
+  it('does not retry when openai rejects the gateway key', async () => {
+    fake.failNext(401);
+    const before = fake.chatRequests.length;
+
+    await complete({
+      model: 'openai/gpt-4.1-mini',
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(502);
+
+    expect(fake.chatRequests).toHaveLength(before + 1);
   });
 
   it('passes a request openai rejects back as a 400', async () => {
     fake.failNext(404);
+    const before = fake.chatRequests.length;
 
     const res = await complete({
       model: 'openai/no-such-model',
@@ -157,6 +187,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
     }).expect(400);
 
     expect(res.body.message).toMatch(/^openai rejected the request: 404/);
+    expect(fake.chatRequests).toHaveLength(before + 1);
   });
 
   it('rejects an unknown provider without calling anything', async () => {

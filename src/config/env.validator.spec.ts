@@ -31,6 +31,14 @@ describe('validate', () => {
     });
   });
 
+  it('defaults and converts the retry settings', () => {
+    expect(validate(valid)).toMatchObject({ PROVIDER_MAX_RETRIES: 2, PROVIDER_RETRY_BASE_MS: 500 });
+    expect(validate({ ...valid, PROVIDER_MAX_RETRIES: '0' })).toMatchObject({
+      PROVIDER_MAX_RETRIES: 0,
+    });
+    expect(() => validate({ ...valid, PROVIDER_MAX_RETRIES: '6' })).toThrow(/PROVIDER_MAX_RETRIES/);
+  });
+
   it('rejects an openai base url that is not http', () => {
     expect(() => validate({ ...valid, OPENAI_BASE_URL: 'ftp://example.com' })).toThrow(
       /OPENAI_BASE_URL/

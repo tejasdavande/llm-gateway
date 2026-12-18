@@ -52,6 +52,8 @@ The response has the same shape for every provider: `finishReason` is `stop`, `l
 
 A provider is on when its key is set (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), and Ollama when `OLLAMA_BASE_URL` is (its OpenAI-compatible API, e.g. `http://localhost:11434/v1`). `OPENAI_BASE_URL` points the OpenAI provider at any other OpenAI-compatible server. Requests time out after `PROVIDER_TIMEOUT_MS` (default 60s).
 
+Failures that can pass on their own (connection errors, timeouts, 408, 409, 429, 5xx including Anthropic's 529 overloaded) are retried up to `PROVIDER_MAX_RETRIES` times (default 2). Before retry `n` (from 0) the gateway waits a random time between half and all of `PROVIDER_RETRY_BASE_MS * 2^n` (default base 500ms), so with the defaults the waits are about 250-500ms and 500-1000ms. Requests the provider rejects (400, 404, 422) and a rejected gateway key (401, 403) fail at once. Each try gets the full timeout, so the worst case is `(PROVIDER_MAX_RETRIES + 1) * PROVIDER_TIMEOUT_MS` plus the waits.
+
 What differs per provider:
 
 | | OpenAI | Anthropic | Ollama |
@@ -68,7 +70,7 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 |---|---|
 | invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
 | the provider rejects the request (400, 404 for an unknown model or one Ollama hasn't pulled, 422) | 400, with the provider's message |
-| the provider fails, times out, is overloaded, rate limits or rejects the gateway's key | 502 |
+| the provider fails, times out, is overloaded or rate limits on every try, or rejects the gateway's key | 502 |
 
 ## Tests
 

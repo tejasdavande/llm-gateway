@@ -48,6 +48,9 @@ export class FakeAnthropic {
       });
     }
 
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as FakeMessagesRequest;
+    this.requests.push(body);
+
     const status = this.failures.shift();
     if (status) {
       return send(res, status, {
@@ -56,8 +59,6 @@ export class FakeAnthropic {
       });
     }
 
-    const body = JSON.parse(Buffer.concat(chunks).toString()) as FakeMessagesRequest;
-    this.requests.push(body);
     const inputTokens =
       countWords(body.system ?? '') +
       body.messages.reduce((sum, m) => sum + countWords(m.content), 0);
