@@ -57,6 +57,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
       content: DEFAULT_FAKE_ANSWER,
       finishReason: 'stop',
       usage: { inputTokens: 4, outputTokens: 5 },
+      fallbackFrom: [],
     });
     expect(fake.chatRequests.at(-1)).toEqual({
       model: 'gpt-4.1-mini',
@@ -86,6 +87,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
       content: DEFAULT_FAKE_CLAUDE_ANSWER,
       finishReason: 'stop',
       usage: { inputTokens: 4, outputTokens: 5 },
+      fallbackFrom: [],
     });
     expect(claude.requests.at(-1)).toEqual({
       model: 'claude-sonnet-5-5',
@@ -188,6 +190,84 @@ describe('POST /v1/chat/completions (e2e)', () => {
 
     expect(res.body.message).toMatch(/^openai rejected the request: 404/);
     expect(fake.chatRequests).toHaveLength(before + 1);
+  });
+
+  it('falls back to anthropic once openai fails every retry', async () => {
+    fake.failNext(503, 503, 503);
+    const before = { openai: fake.chatRequests.length, claude: claude.requests.length };
+
+    const res = await complete({
+      model: 'openai/gpt-4.1-mini',
+      fallbacks: ['anthropic/claude-sonnet-5-5'],
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(200);
+
+    expect(res.body).toMatchObject({
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5-fake',
+      content: DEFAULT_FAKE_CLAUDE_ANSWER,
+      fallbackFrom: ['openai/gpt-4.1-mini'],
+    });
+    expect(fake.chatRequests).toHaveLength(before.openai + 3);
+    expect(claude.requests).toHaveLength(before.claude + 1);
+  });
+
+  it('falls back from a model ollama has not pulled', async () => {
+    ollama.failNext(404);
+
+    const res = await complete({
+      model: 'ollama/llama3.2:3b',
+      fallbacks: ['openai/gpt-4.1-mini'],
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(200);
+
+    expect(res.body).toMatchObject({ provider: 'openai', fallbackFrom: ['ollama/llama3.2:3b'] });
+  });
+
+  it('does not fall back when openai rejects the request itself', async () => {
+    fake.failNext(400);
+    const before = claude.requests.length;
+
+    const res = await complete({
+      model: 'openai/gpt-4.1-mini',
+      fallbacks: ['anthropic/claude-sonnet-5-5'],
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(400);
+
+    expect(res.body.message).toMatch(/^openai rejected the request: 400/);
+    expect(claude.requests).toHaveLength(before);
+  });
+
+  it('returns 502 naming every model when the whole chain fails', async () => {
+    fake.failNext(401);
+    claude.failNext(529, 529, 529);
+
+    const res = await complete({
+      model: 'openai/gpt-4.1-mini',
+      fallbacks: ['anthropic/claude-sonnet-5-5'],
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(502);
+
+    expect(res.body.message).toBe(
+      'all models failed: openai/gpt-4.1-mini, anthropic/claude-sonnet-5-5'
+    );
+  });
+
+  it.each([
+    ['more than three', ['openai/a', 'openai/b', 'openai/c', 'openai/d']],
+    ['duplicates', ['openai/a', 'openai/a']],
+    ['no provider prefix', ['gpt-4.1']],
+    ['an unknown provider', ['acme/model']],
+  ])('rejects fallbacks with %s without calling anything', async (_case, fallbacks) => {
+    const before = fake.chatRequests.length;
+
+    await complete({
+      model: 'openai/gpt-4.1-mini',
+      fallbacks,
+      messages: [{ role: 'user', content: 'hi' }],
+    }).expect(400);
+
+    expect(fake.chatRequests).toHaveLength(before);
   });
 
   it('rejects an unknown provider without calling anything', async () => {

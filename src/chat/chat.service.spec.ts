@@ -7,6 +7,7 @@ import { ChatService } from './chat.service';
 
 describe('ChatService', () => {
   let provider: { name: string; enabled: boolean; complete: jest.Mock };
+  let anthropic: { name: string; enabled: boolean; complete: jest.Mock };
   let service: ChatService;
   let registry: Pick<ProviderRegistry, 'get' | 'names'>;
 
@@ -35,8 +36,18 @@ describe('ChatService', () => {
         usage: { inputTokens: 1, outputTokens: 1 },
       }),
     };
+    anthropic = {
+      name: 'anthropic',
+      enabled: true,
+      complete: jest.fn().mockResolvedValue({
+        model: 'claude-sonnet-5-5',
+        content: 'hi from claude',
+        finishReason: 'stop',
+        usage: { inputTokens: 2, outputTokens: 3 },
+      }),
+    };
     registry = {
-      get: (name: string) => (name === 'openai' ? (provider as LlmProvider) : undefined),
+      get: (name: string) => ({ openai: provider, anthropic })[name] as LlmProvider | undefined,
       names: () => ['openai', 'anthropic'],
     };
     service = build(0);
@@ -51,7 +62,7 @@ describe('ChatService', () => {
       maxTokens: 10,
       temperature: undefined,
     });
-    expect(result).toMatchObject({ provider: 'openai', content: 'hello' });
+    expect(result).toMatchObject({ provider: 'openai', content: 'hello', fallbackFrom: [] });
     expect(result.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
@@ -135,6 +146,96 @@ describe('ChatService', () => {
       await jest.advanceTimersByTimeAsync(1000);
       await expect(result).resolves.toMatchObject({ content: 'hello' });
       expect(provider.complete).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('fallbacks', () => {
+    const withFallback = { ...request, fallbacks: ['anthropic/claude-sonnet-5-5'] };
+
+    it('does not touch the fallback when the primary answers', async () => {
+      await service.complete(withFallback);
+
+      expect(anthropic.complete).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, 401, 404, 429, 503])(
+      'falls back after the primary fails with %s',
+      async (status) => {
+        provider.complete.mockRejectedValue(new ProviderError('openai', 'failed', status));
+
+        const result = await service.complete(withFallback);
+
+        expect(anthropic.complete).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'claude-sonnet-5-5', messages: request.messages })
+        );
+        expect(result).toMatchObject({
+          provider: 'anthropic',
+          content: 'hi from claude',
+          fallbackFrom: ['openai/gpt-4.1-mini'],
+        });
+      }
+    );
+
+    it.each([400, 422])(
+      'does not fall back when the request itself is rejected (%s)',
+      async (status) => {
+        provider.complete.mockRejectedValue(new ProviderError('openai', 'bad request', status));
+
+        await expect(service.complete(withFallback)).rejects.toThrow(
+          new BadRequestException('openai rejected the request: bad request')
+        );
+        expect(anthropic.complete).not.toHaveBeenCalled();
+      }
+    );
+
+    it('returns 502 naming every model when all of them fail', async () => {
+      provider.complete.mockRejectedValue(new ProviderError('openai', 'down', 503));
+      anthropic.complete.mockRejectedValue(new ProviderError('anthropic', 'overloaded', 529));
+
+      await expect(service.complete(withFallback)).rejects.toThrow(
+        new BadGatewayException(
+          'all models failed: openai/gpt-4.1-mini, anthropic/claude-sonnet-5-5'
+        )
+      );
+    });
+
+    it('passes an unknown model on the last fallback back as a 400', async () => {
+      provider.complete.mockRejectedValue(new ProviderError('openai', 'down', 503));
+      anthropic.complete.mockRejectedValue(new ProviderError('anthropic', 'no such model', 404));
+
+      await expect(service.complete(withFallback)).rejects.toThrow(
+        new BadRequestException('anthropic rejected the request: no such model')
+      );
+    });
+
+    it('checks every fallback before calling anything', async () => {
+      anthropic.enabled = false;
+
+      await expect(service.complete(withFallback)).rejects.toThrow(
+        new BadRequestException('provider "anthropic" is not configured')
+      );
+      await expect(service.complete({ ...request, fallbacks: ['acme/model'] })).rejects.toThrow(
+        BadRequestException
+      );
+      expect(provider.complete).not.toHaveBeenCalled();
+    });
+
+    it('can fall back to another model of the same provider', async () => {
+      provider.complete
+        .mockRejectedValueOnce(new ProviderError('openai', 'no such model', 404))
+        .mockResolvedValueOnce({
+          model: 'gpt-4.1',
+          content: 'hello',
+          finishReason: 'stop',
+          usage: { inputTokens: 1, outputTokens: 1 },
+        });
+
+      const result = await service.complete({ ...request, fallbacks: ['openai/gpt-4.1'] });
+
+      expect(provider.complete).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'gpt-4.1' })
+      );
+      expect(result).toMatchObject({ model: 'gpt-4.1', fallbackFrom: ['openai/gpt-4.1-mini'] });
     });
   });
 });

@@ -6,12 +6,19 @@ import { errorReason } from '../common/error-reason';
 import { CompletionRequest, CompletionResult, LlmProvider } from '../providers/llm-provider';
 import { ProviderError } from '../providers/provider.error';
 import { ProviderRegistry } from '../providers/provider-registry';
-import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
 import { backoffDelayMs } from './backoff';
+import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
 import { ChatCompletionResponseDto } from './dto/chat-completion-response.dto';
 import { parseModelId } from './model-id';
 
-const CLIENT_ERROR_STATUSES = new Set([400, 404, 422]);
+const REJECTED_REQUEST_STATUSES = new Set([400, 422]);
+const UNKNOWN_MODEL_STATUS = 404;
+
+interface Target {
+  id: string;
+  provider: LlmProvider;
+  model: string;
+}
 
 @Injectable()
 export class ChatService {
@@ -29,7 +36,55 @@ export class ChatService {
   }
 
   async complete(dto: ChatCompletionRequestDto): Promise<ChatCompletionResponseDto> {
-    const { provider: name, model } = parseModelId(dto.model);
+    const targets = [dto.model, ...(dto.fallbacks ?? [])].map((id) => this.resolve(id));
+    const fallbackFrom: string[] = [];
+
+    for (const [index, target] of targets.entries()) {
+      const name = target.provider.name;
+      const next = targets[index + 1];
+
+      try {
+        const result = await this.completeWithRetries(target.provider, {
+          model: target.model,
+          messages: dto.messages,
+          maxTokens: dto.maxTokens,
+          temperature: dto.temperature,
+        });
+
+        return { id: randomUUID(), provider: name, ...result, fallbackFrom };
+      } catch (error) {
+        if (!(error instanceof ProviderError)) {
+          throw error;
+        }
+        // A request the provider calls invalid would be invalid anywhere, but an unknown model
+        // only means this provider can't serve it.
+        if (
+          error.status !== undefined &&
+          (REJECTED_REQUEST_STATUSES.has(error.status) ||
+            (error.status === UNKNOWN_MODEL_STATUS && !next))
+        ) {
+          throw new BadRequestException(`${name} rejected the request: ${error.message}`);
+        }
+
+        fallbackFrom.push(target.id);
+        if (next) {
+          this.logger.warn(`${target.id} failed, falling back to ${next.id}: ${error.message}`);
+          continue;
+        }
+
+        this.logger.warn(`${name} request failed: ${error.message}`);
+      }
+    }
+
+    throw new BadGatewayException(
+      targets.length === 1
+        ? `${targets[0].provider.name} request failed`
+        : `all models failed: ${fallbackFrom.join(', ')}`
+    );
+  }
+
+  private resolve(id: string): Target {
+    const { provider: name, model } = parseModelId(id);
     const provider = this.providers.get(name);
     if (!provider) {
       throw new BadRequestException(
@@ -40,26 +95,7 @@ export class ChatService {
       throw new BadRequestException(`provider "${name}" is not configured`);
     }
 
-    try {
-      const result = await this.completeWithRetries(provider, {
-        model,
-        messages: dto.messages,
-        maxTokens: dto.maxTokens,
-        temperature: dto.temperature,
-      });
-
-      return { id: randomUUID(), provider: name, ...result };
-    } catch (error) {
-      if (!(error instanceof ProviderError)) {
-        throw error;
-      }
-      if (error.status !== undefined && CLIENT_ERROR_STATUSES.has(error.status)) {
-        throw new BadRequestException(`${name} rejected the request: ${error.message}`);
-      }
-
-      this.logger.warn(`${name} request failed: ${error.message}`);
-      throw new BadGatewayException(`${name} request failed`);
-    }
+    return { id, provider, model };
   }
 
   private async completeWithRetries(

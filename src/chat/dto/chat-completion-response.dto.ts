@@ -7,4 +7,5 @@ export class ChatCompletionResponseDto {
   content: string;
   finishReason: FinishReason;
   usage: { inputTokens: number; outputTokens: number };
+  fallbackFrom: string[];
 }

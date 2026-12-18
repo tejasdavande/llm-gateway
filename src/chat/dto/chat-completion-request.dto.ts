@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsInt,
   IsNumber,
@@ -26,6 +27,17 @@ export class ChatCompletionRequestDto {
   @ValidateNested({ each: true })
   @Type(() => ChatMessageDto)
   messages: ChatMessageDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(MODEL_ID_PATTERN, {
+    each: true,
+    message: 'each fallback must look like <provider>/<model>',
+  })
+  fallbacks?: string[];
 
   @IsOptional()
   @IsInt()

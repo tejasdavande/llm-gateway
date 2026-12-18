@@ -42,17 +42,36 @@ curl -X POST http://localhost:3000/v1/chat/completions -H 'content-type: applica
   "model": "gpt-4.1-mini-2025-04-14",
   "content": "Hello!",
   "finishReason": "stop",
-  "usage": { "inputTokens": 9, "outputTokens": 2 }
+  "usage": { "inputTokens": 9, "outputTokens": 2 },
+  "fallbackFrom": []
 }
 ```
 
-`model` is `<provider>/<model>`, with `openai`, `anthropic` or `ollama` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`, `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5` and `ollama/llama3.2:3b` calls the `llama3.2:3b` model pulled into Ollama. An unknown provider gets a 400 that lists the valid ones. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000) and `temperature` (0-2) are optional.
+`model` is `<provider>/<model>`, with `openai`, `anthropic` or `ollama` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`, `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5` and `ollama/llama3.2:3b` calls the `llama3.2:3b` model pulled into Ollama. An unknown provider gets a 400 that lists the valid ones. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000), `temperature` (0-2) and `fallbacks` (see below) are optional.
 
 The response has the same shape for every provider: `finishReason` is `stop`, `length`, `content_filter` or `other`, and `usage` counts input and output tokens as the provider reports them.
 
 A provider is on when its key is set (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), and Ollama when `OLLAMA_BASE_URL` is (its OpenAI-compatible API, e.g. `http://localhost:11434/v1`). `OPENAI_BASE_URL` points the OpenAI provider at any other OpenAI-compatible server. Requests time out after `PROVIDER_TIMEOUT_MS` (default 60s).
 
 Failures that can pass on their own (connection errors, timeouts, 408, 409, 429, 5xx including Anthropic's 529 overloaded) are retried up to `PROVIDER_MAX_RETRIES` times (default 2). Before retry `n` (from 0) the gateway waits a random time between half and all of `PROVIDER_RETRY_BASE_MS * 2^n` (default base 500ms), so with the defaults the waits are about 250-500ms and 500-1000ms. Requests the provider rejects (400, 404, 422) and a rejected gateway key (401, 403) fail at once. Each try gets the full timeout, so the worst case is `(PROVIDER_MAX_RETRIES + 1) * PROVIDER_TIMEOUT_MS` plus the waits.
+
+#### Fallbacks
+
+`fallbacks` lists up to 3 more model ids (no duplicates) to try in order when the one before fails, after its own retries:
+
+```json
+{ "model": "openai/gpt-4.1-mini", "fallbacks": ["anthropic/claude-sonnet-5-5", "ollama/llama3.2:3b"], "messages": [...] }
+```
+
+Every model in the chain is checked before anything is called, so an unknown or unconfigured provider anywhere in it is a 400. The response comes from the first model that answers, and `fallbackFrom` lists the ones that failed before it (empty when the first model answered). What moves on to the next model:
+
+| Failure | Next model? |
+|---|---|
+| connection error, timeout, 408, 409, 429, 5xx (after retries), 401, 403 | yes |
+| 404 (the provider doesn't have that model) | yes, or a 400 when it was the last model |
+| 400, 422 (the request itself is invalid) | no, 400 at once |
+
+When every model fails the gateway answers 502 `all models failed: <model ids>`.
 
 What differs per provider:
 
@@ -70,7 +89,7 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 |---|---|
 | invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
 | the provider rejects the request (400, 404 for an unknown model or one Ollama hasn't pulled, 422) | 400, with the provider's message |
-| the provider fails, times out, is overloaded or rate limits on every try, or rejects the gateway's key | 502 |
+| the provider (and every fallback) fails, times out, is overloaded or rate limits on every try, or rejects the gateway's key | 502 |
 
 ## Tests
 
