@@ -25,6 +25,10 @@ class EnvironmentVariables {
   @Max(65535)
   REDIS_PORT: number;
 
+  @IsString()
+  @Matches(/^postgres(ql)?:\/\/\S+$/, { message: 'DATABASE_URL must be a postgresql:// url' })
+  DATABASE_URL: string;
+
   @IsOptional()
   @IsString()
   @IsNotEmpty()

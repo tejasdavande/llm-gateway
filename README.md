@@ -6,26 +6,29 @@ Every backend that calls an LLM ends up rebuilding the same things: a client per
 
 ## Tech stack
 
-Node.js 22, TypeScript, NestJS 11, OpenAI and Anthropic SDKs, Redis 7 (ioredis), class-validator, Jest, Docker, GitHub Actions.
+Node.js 22, TypeScript, NestJS 11, OpenAI and Anthropic SDKs, Redis 7 (ioredis), PostgreSQL 16 with Prisma 7, class-validator, Jest, Docker, GitHub Actions.
 
 ## Quick start
 
 ```
-docker compose up -d redis
+docker compose up -d redis postgres
 cp .env.example .env
 npm install
+npm run migrate:deploy
 npm run start:dev
 ```
 
-Or run the API in Docker too: `cp .env.example .env && docker compose up --build`. All settings are listed in `.env.example`.
+Or run the API in Docker too: `cp .env.example .env && docker compose up --build`, after applying migrations from the host with `npm run migrate:deploy`. All settings are listed in `.env.example`.
 
-`GET /health` returns `{"status":"ok","redis":"up"}`, or 503 when Redis is down. The app still boots without Redis and reconnects when it comes back.
+`npm install` also runs `prisma generate`, which writes the typed client to `src/generated/prisma` (gitignored). After changing `prisma/schema.prisma`, add a migration (`npm run migrate:dev -- --name <change>`) and run `npx prisma generate`, because Prisma 7's `migrate dev` no longer regenerates the client.
+
+`GET /health` returns `{"status":"ok","redis":"up","postgres":"up"}`, or 503 naming whichever is down. The app still boots without either and reconnects when they come back.
 
 ## API
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/health` | 200 when Redis answers a ping within 1s, else 503 |
+| `GET` | `/health` | 200 when Redis answers a ping and Postgres a `SELECT 1`, each within 1s, else 503 |
 | `POST` | `/v1/chat/completions` | one chat completion from the provider named in `model`, see below |
 
 ### Chat completions
@@ -98,7 +101,7 @@ npm test
 npm run test:e2e
 ```
 
-The e2e tests need Redis on `REDIS_HOST:REDIS_PORT`. They never call a real provider: `test/fake-openai.ts` and `test/fake-anthropic.ts` are small HTTP servers that answer like the OpenAI chat API and the Anthropic Messages API, and the suites point the SDK clients at them (a second `FakeOpenAi` stands in for Ollama).
+The e2e tests need Redis on `REDIS_HOST:REDIS_PORT` and a migrated Postgres at `DATABASE_URL`. They never call a real provider: `test/fake-openai.ts` and `test/fake-anthropic.ts` are small HTTP servers that answer like the OpenAI chat API and the Anthropic Messages API, and the suites point the SDK clients at them (a second `FakeOpenAi` stands in for Ollama).
 
 ## License
 

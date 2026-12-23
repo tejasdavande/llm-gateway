@@ -1,0 +1,22 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  // generate also runs in the docker build before tsconfig.json is copied, and without it prisma defaults to .ts imports
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model ApiKey {
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String    @db.VarChar(100)
+  keyHash   String    @unique @map("key_hash") @db.Char(64)
+  keyPrefix String    @map("key_prefix") @db.VarChar(16)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@map("api_keys")
+}

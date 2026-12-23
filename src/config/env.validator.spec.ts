@@ -2,7 +2,12 @@ import 'reflect-metadata';
 import { validate } from './env.validator';
 
 describe('validate', () => {
-  const valid = { PORT: '3000', REDIS_HOST: 'localhost', REDIS_PORT: '6379' };
+  const valid = {
+    PORT: '3000',
+    REDIS_HOST: 'localhost',
+    REDIS_PORT: '6379',
+    DATABASE_URL: 'postgresql://gateway:gateway@localhost:5432/gateway',
+  };
 
   it('converts numeric strings', () => {
     expect(validate(valid)).toMatchObject({
@@ -14,6 +19,13 @@ describe('validate', () => {
 
   it('rejects a missing redis host', () => {
     expect(() => validate({ ...valid, REDIS_HOST: undefined })).toThrow(/REDIS_HOST/);
+  });
+
+  it('requires a postgres database url', () => {
+    expect(() => validate({ ...valid, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
+    expect(() => validate({ ...valid, DATABASE_URL: 'mysql://localhost/gateway' })).toThrow(
+      /DATABASE_URL/
+    );
   });
 
   it('rejects a port out of range', () => {
