@@ -13,6 +13,7 @@ Node.js 22, TypeScript, NestJS 11, OpenAI and Anthropic SDKs, Redis 7 (ioredis),
 ```
 docker compose up -d redis postgres
 cp .env.example .env
+# set ADMIN_API_KEY in .env, e.g. to the output of: openssl rand -hex 32
 npm install
 npm run migrate:deploy
 npm run start:dev
@@ -29,12 +30,29 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/health` | 200 when Redis answers a ping and Postgres a `SELECT 1`, each within 1s, else 503 |
-| `POST` | `/v1/chat/completions` | one chat completion from the provider named in `model`, see below |
+| `POST` | `/v1/chat/completions` | one chat completion from the provider named in `model`, see below. Needs a client API key |
+| `POST` | `/admin/api-keys` | create a client key from `{ "name" }` (1-100 characters). Admin key |
+| `GET` | `/admin/api-keys` | list keys, newest first, revoked ones included. Admin key |
+| `DELETE` | `/admin/api-keys/:id` | revoke a key, 204. Revoking it again changes nothing. Admin key |
+
+### API keys
+
+Every client gets its own key, sent as `Authorization: Bearer <key>`. Keys are managed with the admin key from `ADMIN_API_KEY`, sent the same way:
+
+```
+curl -X POST http://localhost:3000/admin/api-keys -H "authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{"name":"billing-service"}'
+```
+
+The response is the only place the full `key` appears. Postgres stores its SHA-256 hash, plus the first 12 characters (`keyPrefix`) so a key can be recognised in the list. The key is 32 random bytes, so a plain fast hash is enough: there is nothing to guess with a dictionary.
+
+Each request looks the key up in Postgres, so a revoked key stops working on the next request. If Postgres is down the gateway answers 503 instead of letting requests through. The admin key only opens `/admin` routes, not chat.
 
 ### Chat completions
 
 ```
-curl -X POST http://localhost:3000/v1/chat/completions -H 'content-type: application/json' \
+curl -X POST http://localhost:3000/v1/chat/completions -H "authorization: Bearer $GATEWAY_KEY" \
+  -H 'content-type: application/json' \
   -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"user","content":"Say hello"}],"maxTokens":64}'
 ```
 
@@ -90,6 +108,8 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 
 | Case | Status |
 |---|---|
+| missing, unknown or revoked API key | 401 |
+| Postgres is down, so the key can't be checked | 503 |
 | invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
 | the provider rejects the request (400, 404 for an unknown model or one Ollama hasn't pulled, 422) | 400, with the provider's message |
 | the provider (and every fallback) fails, times out, is overloaded or rate limits on every try, or rejects the gateway's key | 502 |

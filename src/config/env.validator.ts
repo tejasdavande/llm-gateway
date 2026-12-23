@@ -9,6 +9,7 @@ import {
   Matches,
   Max,
   Min,
+  MinLength,
   validateSync,
 } from 'class-validator';
 
@@ -28,6 +29,11 @@ class EnvironmentVariables {
   @IsString()
   @Matches(/^postgres(ql)?:\/\/\S+$/, { message: 'DATABASE_URL must be a postgresql:// url' })
   DATABASE_URL: string;
+
+  @IsString()
+  @MinLength(32)
+  @Matches(/^\S+$/)
+  ADMIN_API_KEY: string;
 
   @IsOptional()
   @IsString()

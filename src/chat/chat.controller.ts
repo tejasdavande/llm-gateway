@@ -1,9 +1,11 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { ApiKeyGuard } from '../api-keys/api-key.guard';
 import { ChatService } from './chat.service';
 import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
 import { ChatCompletionResponseDto } from './dto/chat-completion-response.dto';
 
 @Controller('v1/chat')
+@UseGuards(ApiKeyGuard)
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 

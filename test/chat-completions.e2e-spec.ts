@@ -4,6 +4,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { ApiKeyService } from '../src/api-keys/api-key.service';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { OLLAMA_CLIENT } from '../src/providers/provider-tokens';
 import { setupApp } from '../src/setup-app';
 import { DEFAULT_FAKE_CLAUDE_ANSWER, FakeAnthropic } from './fake-anthropic';
@@ -14,9 +16,13 @@ describe('POST /v1/chat/completions (e2e)', () => {
   const claude = new FakeAnthropic();
   const ollama = new FakeOpenAi();
   let app: INestApplication;
+  let apiKey: { id: string; token: string };
 
   const complete = (body: object) =>
-    request(app.getHttpServer()).post('/v1/chat/completions').send(body);
+    request(app.getHttpServer())
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${apiKey.token}`)
+      .send(body);
 
   beforeAll(async () => {
     await Promise.all([fake.start(), claude.start(), ollama.start()]);
@@ -32,9 +38,13 @@ describe('POST /v1/chat/completions (e2e)', () => {
     app = moduleRef.createNestApplication();
     setupApp(app);
     await app.init();
+
+    const created = await app.get(ApiKeyService).create('chat-completions-e2e');
+    apiKey = { id: created.apiKey.id, token: created.token };
   });
 
   afterAll(async () => {
+    await app.get(PrismaService).apiKey.delete({ where: { id: apiKey.id } });
     await app.close();
     await Promise.all([fake.stop(), claude.stop(), ollama.stop()]);
   });

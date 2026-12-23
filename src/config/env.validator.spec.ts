@@ -7,6 +7,7 @@ describe('validate', () => {
     REDIS_HOST: 'localhost',
     REDIS_PORT: '6379',
     DATABASE_URL: 'postgresql://gateway:gateway@localhost:5432/gateway',
+    ADMIN_API_KEY: 'a'.repeat(32),
   };
 
   it('converts numeric strings', () => {
@@ -26,6 +27,11 @@ describe('validate', () => {
     expect(() => validate({ ...valid, DATABASE_URL: 'mysql://localhost/gateway' })).toThrow(
       /DATABASE_URL/
     );
+  });
+
+  it('requires an admin key of at least 32 characters', () => {
+    expect(() => validate({ ...valid, ADMIN_API_KEY: undefined })).toThrow(/ADMIN_API_KEY/);
+    expect(() => validate({ ...valid, ADMIN_API_KEY: 'short' })).toThrow(/ADMIN_API_KEY/);
   });
 
   it('rejects a port out of range', () => {
