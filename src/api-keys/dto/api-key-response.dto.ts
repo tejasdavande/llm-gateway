@@ -4,11 +4,19 @@ export class ApiKeyResponseDto {
   id: string;
   name: string;
   keyPrefix: string;
+  requestsPerMinute: number | null;
   createdAt: Date;
   revokedAt: Date | null;
 
-  static fromEntity({ id, name, keyPrefix, createdAt, revokedAt }: ApiKey): ApiKeyResponseDto {
-    return { id, name, keyPrefix, createdAt, revokedAt };
+  static fromEntity({
+    id,
+    name,
+    keyPrefix,
+    requestsPerMinute,
+    createdAt,
+    revokedAt,
+  }: ApiKey): ApiKeyResponseDto {
+    return { id, name, keyPrefix, requestsPerMinute, createdAt, revokedAt };
   }
 }
 

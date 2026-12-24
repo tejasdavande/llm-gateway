@@ -31,8 +31,9 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 |---|---|---|
 | `GET` | `/health` | 200 when Redis answers a ping and Postgres a `SELECT 1`, each within 1s, else 503 |
 | `POST` | `/v1/chat/completions` | one chat completion from the provider named in `model`, see below. Needs a client API key |
-| `POST` | `/admin/api-keys` | create a client key from `{ "name" }` (1-100 characters). Admin key |
+| `POST` | `/admin/api-keys` | create a client key from `{ "name", "requestsPerMinute"? }` (name 1-100 characters). Admin key |
 | `GET` | `/admin/api-keys` | list keys, newest first, revoked ones included. Admin key |
+| `PATCH` | `/admin/api-keys/:id` | change a key's `requestsPerMinute` (1-100000, `null` for the default). Admin key |
 | `DELETE` | `/admin/api-keys/:id` | revoke a key, 204. Revoking it again changes nothing. Admin key |
 
 ### API keys
@@ -47,6 +48,14 @@ curl -X POST http://localhost:3000/admin/api-keys -H "authorization: Bearer $ADM
 The response is the only place the full `key` appears. Postgres stores its SHA-256 hash, plus the first 12 characters (`keyPrefix`) so a key can be recognised in the list. The key is 32 random bytes, so a plain fast hash is enough: there is nothing to guess with a dictionary.
 
 Each request looks the key up in Postgres, so a revoked key stops working on the next request. If Postgres is down the gateway answers 503 instead of letting requests through. The admin key only opens `/admin` routes, not chat.
+
+### Rate limits
+
+Each key may send `requestsPerMinute` chat requests, or `RATE_LIMIT_REQUESTS_PER_MINUTE` (default 60) when it has no limit of its own. The counter is in Redis, so every gateway instance shares it. Every authenticated request counts, including ones that fail, and retries and fallbacks inside the gateway don't count again.
+
+Responses carry `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset` (seconds until the next window). Over the limit the answer is 429 with `retry-after`, and no provider is called.
+
+Windows are fixed clock minutes, which costs one counter per key. The tradeoff is that a client can send up to twice its limit in a short burst across a minute boundary. If Redis is down requests are let through, without the headers: an outage of the counter shouldn't stop every client.
 
 ### Chat completions
 
@@ -109,6 +118,7 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 | Case | Status |
 |---|---|
 | missing, unknown or revoked API key | 401 |
+| the key is over its rate limit | 429, with `retry-after` |
 | Postgres is down, so the key can't be checked | 503 |
 | invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
 | the provider rejects the request (400, 404 for an unknown model or one Ollama hasn't pulled, 422) | 400, with the provider's message |

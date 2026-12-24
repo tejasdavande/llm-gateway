@@ -49,6 +49,16 @@ describe('validate', () => {
     });
   });
 
+  it('defaults and converts the rate limit', () => {
+    expect(validate(valid)).toMatchObject({ RATE_LIMIT_REQUESTS_PER_MINUTE: 60 });
+    expect(validate({ ...valid, RATE_LIMIT_REQUESTS_PER_MINUTE: '5' })).toMatchObject({
+      RATE_LIMIT_REQUESTS_PER_MINUTE: 5,
+    });
+    expect(() => validate({ ...valid, RATE_LIMIT_REQUESTS_PER_MINUTE: '0' })).toThrow(
+      /RATE_LIMIT_REQUESTS_PER_MINUTE/
+    );
+  });
+
   it('defaults and converts the retry settings', () => {
     expect(validate(valid)).toMatchObject({ PROVIDER_MAX_RETRIES: 2, PROVIDER_RETRY_BASE_MS: 500 });
     expect(validate({ ...valid, PROVIDER_MAX_RETRIES: '0' })).toMatchObject({

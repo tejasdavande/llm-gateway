@@ -75,6 +75,11 @@ class EnvironmentVariables {
   @Min(1)
   @Max(10_000)
   PROVIDER_RETRY_BASE_MS: number = 500;
+
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  RATE_LIMIT_REQUESTS_PER_MINUTE: number = 60;
 }
 
 export function validate(config: Record<string, unknown>): EnvironmentVariables {

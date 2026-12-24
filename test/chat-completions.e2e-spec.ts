@@ -39,7 +39,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
     setupApp(app);
     await app.init();
 
-    const created = await app.get(ApiKeyService).create('chat-completions-e2e');
+    const created = await app.get(ApiKeyService).create({ name: 'chat-completions-e2e' });
     apiKey = { id: created.apiKey.id, token: created.token };
   });
 

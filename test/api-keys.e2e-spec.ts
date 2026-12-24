@@ -14,7 +14,7 @@ describe('API keys (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
 
-  const asAdmin = (method: 'get' | 'post' | 'delete', path = '') =>
+  const asAdmin = (method: 'get' | 'post' | 'patch' | 'delete', path = '') =>
     request(app.getHttpServer())
       [method](`/admin/api-keys${path}`)
       .set('authorization', `Bearer ${adminKey}`);
@@ -63,6 +63,7 @@ describe('API keys (e2e)', () => {
       name: 'billing-service',
       key: expect.stringMatching(/^lgw_[A-Za-z0-9_-]{43}$/),
       keyPrefix: created.key.slice(0, 12),
+      requestsPerMinute: null,
       createdAt: expect.any(String),
       revokedAt: null,
     });
@@ -83,6 +84,7 @@ describe('API keys (e2e)', () => {
       'id',
       'keyPrefix',
       'name',
+      'requestsPerMinute',
       'revokedAt',
     ]);
   });
@@ -123,6 +125,20 @@ describe('API keys (e2e)', () => {
     expect(fake.chatRequests).toHaveLength(before);
   });
 
+  it('sets, keeps and clears the rate limit', async () => {
+    const { id } = await createKey('limited');
+    const patch = (body: object) => asAdmin('patch', `/${id}`).send(body);
+
+    expect((await patch({ requestsPerMinute: 5 }).expect(200)).body.requestsPerMinute).toBe(5);
+    expect((await patch({}).expect(200)).body.requestsPerMinute).toBe(5);
+    expect(
+      (await patch({ requestsPerMinute: null }).expect(200)).body.requestsPerMinute
+    ).toBeNull();
+    await patch({ requestsPerMinute: 0 }).expect(400);
+    await patch({ requestsPerMinute: 1.5 }).expect(400);
+    await asAdmin('patch', '/00000000-0000-4000-8000-000000000000').send({}).expect(404);
+  });
+
   it('refuses admin routes without the admin key', async () => {
     const { id, key } = await createKey('not-admin');
     const server = app.getHttpServer();
@@ -134,6 +150,11 @@ describe('API keys (e2e)', () => {
       .post('/admin/api-keys')
       .set('authorization', auth)
       .send({ name: 'x' })
+      .expect(401);
+    await request(server)
+      .patch(`/admin/api-keys/${id}`)
+      .set('authorization', auth)
+      .send({ requestsPerMinute: 1000 })
       .expect(401);
     await request(server).delete(`/admin/api-keys/${id}`).set('authorization', auth).expect(401);
   });

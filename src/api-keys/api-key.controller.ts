@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import { AdminGuard } from './admin.guard';
 import { ApiKeyService } from './api-key.service';
 import { ApiKeyResponseDto, CreatedApiKeyResponseDto } from './dto/api-key-response.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
+import { UpdateApiKeyDto } from './dto/update-api-key.dto';
 
 @Controller('admin/api-keys')
 @UseGuards(AdminGuard)
@@ -21,7 +23,7 @@ export class ApiKeyController {
 
   @Post()
   async create(@Body() dto: CreateApiKeyDto): Promise<CreatedApiKeyResponseDto> {
-    const { apiKey, token } = await this.apiKeyService.create(dto.name);
+    const { apiKey, token } = await this.apiKeyService.create(dto);
     return { ...ApiKeyResponseDto.fromEntity(apiKey), key: token };
   }
 
@@ -29,6 +31,14 @@ export class ApiKeyController {
   async list(): Promise<ApiKeyResponseDto[]> {
     const apiKeys = await this.apiKeyService.list();
     return apiKeys.map((apiKey) => ApiKeyResponseDto.fromEntity(apiKey));
+  }
+
+  @Patch(':id')
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateApiKeyDto
+  ): Promise<ApiKeyResponseDto> {
+    return ApiKeyResponseDto.fromEntity(await this.apiKeyService.update(id, dto));
   }
 
   @Delete(':id')

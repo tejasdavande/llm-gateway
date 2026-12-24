@@ -6,11 +6,11 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Request } from 'express';
 import { errorReason } from '../common/error-reason';
 import { ApiKey } from '../generated/prisma/client';
 import { readBearerToken } from './api-key-token';
 import { ApiKeyService } from './api-key.service';
+import { AuthenticatedRequest } from './authenticated-request';
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
@@ -19,11 +19,14 @@ export class ApiKeyGuard implements CanActivate {
   constructor(private readonly apiKeyService: ApiKeyService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request>();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const token = readBearerToken(request.header('authorization'));
-    if (!token || !(await this.authenticate(token))) {
+    const apiKey = token ? await this.authenticate(token) : null;
+    if (!apiKey) {
       throw new UnauthorizedException('missing or invalid api key');
     }
+
+    request.apiKey = apiKey;
 
     return true;
   }
