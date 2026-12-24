@@ -64,6 +64,7 @@ describe('API keys (e2e)', () => {
       key: expect.stringMatching(/^lgw_[A-Za-z0-9_-]{43}$/),
       keyPrefix: created.key.slice(0, 12),
       requestsPerMinute: null,
+      monthlyTokenBudget: null,
       createdAt: expect.any(String),
       revokedAt: null,
     });
@@ -83,6 +84,7 @@ describe('API keys (e2e)', () => {
       'createdAt',
       'id',
       'keyPrefix',
+      'monthlyTokenBudget',
       'name',
       'requestsPerMinute',
       'revokedAt',
@@ -135,6 +137,8 @@ describe('API keys (e2e)', () => {
       (await patch({ requestsPerMinute: null }).expect(200)).body.requestsPerMinute
     ).toBeNull();
     await patch({ requestsPerMinute: 0 }).expect(400);
+    await patch({ monthlyTokenBudget: 0 }).expect(400);
+    await patch({ monthlyTokenBudget: 2_000_000_001 }).expect(400);
     await patch({ requestsPerMinute: 1.5 }).expect(400);
     await asAdmin('patch', '/00000000-0000-4000-8000-000000000000').send({}).expect(404);
   });

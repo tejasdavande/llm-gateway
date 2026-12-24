@@ -5,6 +5,7 @@ export class ApiKeyResponseDto {
   name: string;
   keyPrefix: string;
   requestsPerMinute: number | null;
+  monthlyTokenBudget: number | null;
   createdAt: Date;
   revokedAt: Date | null;
 
@@ -13,10 +14,11 @@ export class ApiKeyResponseDto {
     name,
     keyPrefix,
     requestsPerMinute,
+    monthlyTokenBudget,
     createdAt,
     revokedAt,
   }: ApiKey): ApiKeyResponseDto {
-    return { id, name, keyPrefix, requestsPerMinute, createdAt, revokedAt };
+    return { id, name, keyPrefix, requestsPerMinute, monthlyTokenBudget, createdAt, revokedAt };
   }
 }
 

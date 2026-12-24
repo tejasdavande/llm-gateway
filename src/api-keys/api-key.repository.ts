@@ -18,6 +18,10 @@ export class ApiKeyRepository {
     return await this.prisma.apiKey.findFirst({ where: { keyHash, revokedAt: null } });
   }
 
+  async findById(id: string): Promise<ApiKey | null> {
+    return await this.prisma.apiKey.findUnique({ where: { id } });
+  }
+
   async exists(id: string): Promise<boolean> {
     return (await this.prisma.apiKey.count({ where: { id } })) > 0;
   }

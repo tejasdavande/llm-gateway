@@ -31,9 +31,10 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 |---|---|---|
 | `GET` | `/health` | 200 when Redis answers a ping and Postgres a `SELECT 1`, each within 1s, else 503 |
 | `POST` | `/v1/chat/completions` | one chat completion from the provider named in `model`, see below. Needs a client API key |
-| `POST` | `/admin/api-keys` | create a client key from `{ "name", "requestsPerMinute"? }` (name 1-100 characters). Admin key |
+| `POST` | `/admin/api-keys` | create a client key from `{ "name", "requestsPerMinute"?, "monthlyTokenBudget"? }` (name 1-100 characters). Admin key |
 | `GET` | `/admin/api-keys` | list keys, newest first, revoked ones included. Admin key |
-| `PATCH` | `/admin/api-keys/:id` | change a key's `requestsPerMinute` (1-100000, `null` for the default). Admin key |
+| `PATCH` | `/admin/api-keys/:id` | change a key's `requestsPerMinute` (1-100000, `null` for the default) or `monthlyTokenBudget` (1-2000000000, `null` for no budget). Admin key |
+| `GET` | `/admin/api-keys/:id/usage` | tokens the key used this month, `{ month, tokensUsed, monthlyTokenBudget }`, 503 when Redis is down. Admin key |
 | `DELETE` | `/admin/api-keys/:id` | revoke a key, 204. Revoking it again changes nothing. Admin key |
 
 ### API keys
@@ -56,6 +57,14 @@ Each key may send `requestsPerMinute` chat requests, or `RATE_LIMIT_REQUESTS_PER
 Responses carry `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset` (seconds until the next window). Over the limit the answer is 429 with `retry-after`, and no provider is called.
 
 Windows are fixed clock minutes, which costs one counter per key. The tradeoff is that a client can send up to twice its limit in a short burst across a minute boundary. If Redis is down requests are let through, without the headers: an outage of the counter shouldn't stop every client.
+
+### Token budgets
+
+A key with a `monthlyTokenBudget` is refused with 429 `monthly token budget used up` once it has used that many tokens in the current UTC month. `retry-after` is the time until the next month. Input and output tokens both count, as the provider reports them, and failed requests count nothing. Usage is counted for keys without a budget too.
+
+The budget is checked before the call and the tokens are added after it, because the output length isn't known in advance. The request that crosses the line still completes, and requests running at the same time can each go over, so treat the budget as a stop, not an exact cap.
+
+If Redis is down, keys with a budget get 503, since the gateway can't tell whether they may still spend. Keys without one keep working. If Redis goes down during a call, the answer is still returned and the uncounted tokens are logged.
 
 ### Chat completions
 
@@ -119,6 +128,8 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 |---|---|
 | missing, unknown or revoked API key | 401 |
 | the key is over its rate limit | 429, with `retry-after` |
+| the key has used up its monthly token budget | 429, with `retry-after` |
+| Redis is down and the key has a token budget | 503 |
 | Postgres is down, so the key can't be checked | 503 |
 | invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
 | the provider rejects the request (400, 404 for an unknown model or one Ollama hasn't pulled, 422) | 400, with the provider's message |

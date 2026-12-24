@@ -13,6 +13,7 @@ import {
 import { AdminGuard } from './admin.guard';
 import { ApiKeyService } from './api-key.service';
 import { ApiKeyResponseDto, CreatedApiKeyResponseDto } from './dto/api-key-response.dto';
+import { ApiKeyUsageResponseDto } from './dto/api-key-usage-response.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { UpdateApiKeyDto } from './dto/update-api-key.dto';
 
@@ -31,6 +32,11 @@ export class ApiKeyController {
   async list(): Promise<ApiKeyResponseDto[]> {
     const apiKeys = await this.apiKeyService.list();
     return apiKeys.map((apiKey) => ApiKeyResponseDto.fromEntity(apiKey));
+  }
+
+  @Get(':id/usage')
+  async usage(@Param('id', ParseUUIDPipe) id: string): Promise<ApiKeyUsageResponseDto> {
+    return await this.apiKeyService.usage(id);
   }
 
   @Patch(':id')
