@@ -7,6 +7,7 @@ import { CompletionRequest, CompletionResult, LlmProvider } from '../providers/l
 import { ProviderError } from '../providers/provider.error';
 import { ProviderRegistry } from '../providers/provider-registry';
 import { backoffDelayMs } from './backoff';
+import { completionCacheKey, CompletionCacheService } from './completion-cache.service';
 import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
 import { ChatCompletionResponseDto } from './dto/chat-completion-response.dto';
 import { parseModelId } from './model-id';
@@ -29,13 +30,17 @@ export class ChatService {
 
   constructor(
     private readonly providers: ProviderRegistry,
+    private readonly cache: CompletionCacheService,
     config: ConfigService
   ) {
     this.maxRetries = config.getOrThrow<number>('PROVIDER_MAX_RETRIES');
     this.retryBaseMs = config.getOrThrow<number>('PROVIDER_RETRY_BASE_MS');
   }
 
-  async complete(dto: ChatCompletionRequestDto): Promise<ChatCompletionResponseDto> {
+  async complete(
+    dto: ChatCompletionRequestDto,
+    apiKeyId: string
+  ): Promise<ChatCompletionResponseDto> {
     const targets = [dto.model, ...(dto.fallbacks ?? [])].map((id) => this.resolve(id));
     const fallbackFrom: string[] = [];
 
@@ -44,12 +49,7 @@ export class ChatService {
       const next = targets[index + 1];
 
       try {
-        const result = await this.completeWithRetries(target.provider, {
-          model: target.model,
-          messages: dto.messages,
-          maxTokens: dto.maxTokens,
-          temperature: dto.temperature,
-        });
+        const result = await this.completeWithCache(target, dto, apiKeyId);
 
         return { id: randomUUID(), provider: name, ...result, fallbackFrom };
       } catch (error) {
@@ -96,6 +96,28 @@ export class ChatService {
     }
 
     return { id, provider, model };
+  }
+
+  private async completeWithCache(
+    { provider, model }: Target,
+    { messages, maxTokens, temperature, cacheSeconds }: ChatCompletionRequestDto,
+    apiKeyId: string
+  ): Promise<CompletionResult & { cached: boolean }> {
+    const request: CompletionRequest = { model, messages, maxTokens, temperature };
+    if (cacheSeconds === undefined || cacheSeconds === null) {
+      return { ...(await this.completeWithRetries(provider, request)), cached: false };
+    }
+
+    const key = completionCacheKey(apiKeyId, provider.name, request);
+    const hit = await this.cache.get(key, cacheSeconds);
+    if (hit) {
+      return { ...hit, cached: true };
+    }
+
+    const result = await this.completeWithRetries(provider, request);
+    await this.cache.set(key, result, cacheSeconds);
+
+    return { ...result, cached: false };
   }
 
   private async completeWithRetries(

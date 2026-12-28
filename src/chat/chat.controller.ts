@@ -22,8 +22,10 @@ export class ChatController {
     @Req() { apiKey }: AuthenticatedRequest,
     @Body() dto: ChatCompletionRequestDto
   ): Promise<ChatCompletionResponseDto> {
-    const completion = await this.chatService.complete(dto);
-    await this.tokenBudget.record(apiKey.id, completion.usage);
+    const completion = await this.chatService.complete(dto, apiKey.id);
+    if (!completion.cached) {
+      await this.tokenBudget.record(apiKey.id, completion.usage);
+    }
 
     return completion;
   }

@@ -60,7 +60,7 @@ Windows are fixed clock minutes, which costs one counter per key. The tradeoff i
 
 ### Token budgets
 
-A key with a `monthlyTokenBudget` is refused with 429 `monthly token budget used up` once it has used that many tokens in the current UTC month. `retry-after` is the time until the next month. Input and output tokens both count, as the provider reports them, and failed requests count nothing. Usage is counted for keys without a budget too.
+A key with a `monthlyTokenBudget` is refused with 429 `monthly token budget used up` once it has used that many tokens in the current UTC month. `retry-after` is the time until the next month. Input and output tokens both count, as the provider reports them. Failed requests and cached answers count nothing. Usage is counted for keys without a budget too.
 
 The budget is checked before the call and the tokens are added after it, because the output length isn't known in advance. The request that crosses the line still completes, and requests running at the same time can each go over, so treat the budget as a stop, not an exact cap.
 
@@ -82,11 +82,12 @@ curl -X POST http://localhost:3000/v1/chat/completions -H "authorization: Bearer
   "content": "Hello!",
   "finishReason": "stop",
   "usage": { "inputTokens": 9, "outputTokens": 2 },
-  "fallbackFrom": []
+  "fallbackFrom": [],
+  "cached": false
 }
 ```
 
-`model` is `<provider>/<model>`, with `openai`, `anthropic` or `ollama` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`, `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5` and `ollama/llama3.2:3b` calls the `llama3.2:3b` model pulled into Ollama. An unknown provider gets a 400 that lists the valid ones. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000), `temperature` (0-2) and `fallbacks` (see below) are optional.
+`model` is `<provider>/<model>`, with `openai`, `anthropic` or `ollama` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`, `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5` and `ollama/llama3.2:3b` calls the `llama3.2:3b` model pulled into Ollama. An unknown provider gets a 400 that lists the valid ones. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000), `temperature` (0-2), `fallbacks` and `cacheSeconds` (see below) are optional.
 
 The response has the same shape for every provider: `finishReason` is `stop`, `length`, `content_filter` or `other`, and `usage` counts input and output tokens as the provider reports them.
 
@@ -94,7 +95,19 @@ A provider is on when its key is set (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), an
 
 Failures that can pass on their own (connection errors, timeouts, 408, 409, 429, 5xx including Anthropic's 529 overloaded) are retried up to `PROVIDER_MAX_RETRIES` times (default 2). Before retry `n` (from 0) the gateway waits a random time between half and all of `PROVIDER_RETRY_BASE_MS * 2^n` (default base 500ms), so with the defaults the waits are about 250-500ms and 500-1000ms. Requests the provider rejects (400, 404, 422) and a rejected gateway key (401, 403) fail at once. Each try gets the full timeout, so the worst case is `(PROVIDER_MAX_RETRIES + 1) * PROVIDER_TIMEOUT_MS` plus the waits.
 
-#### Fallbacks
+#### Response cache
+
+With `cacheSeconds` (1-86400) in the request, an identical earlier answer is returned from Redis if it is younger than that, with `cached: true`. Otherwise the provider is called and its answer is stored for that long. Without the field the cache is neither read nor written, because many callers want a fresh answer to a repeated prompt.
+
+A request is identical when the client key, model, messages, `maxTokens` and `temperature` all match. Answers are never shared between client keys. The Redis key holds only a hash of the prompt, but the answer itself is stored as plain text until it expires.
+
+- Only answers that finished normally (`finishReason: "stop"`) are stored.
+- A cached answer keeps the original `usage` but adds nothing to the token budget. It does count towards the rate limit.
+- Each model has its own entry. A fallback's answer is only reused while the models before it keep failing.
+- Identical requests that arrive at the same time each call the provider.
+- If Redis is down the request goes to the provider as usual.
+
+### Fallbacks
 
 `fallbacks` lists up to 3 more model ids (no duplicates) to try in order when the one before fails, after its own retries:
 

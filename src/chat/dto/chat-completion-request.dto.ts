@@ -50,4 +50,10 @@ export class ChatCompletionRequestDto {
   @Min(0)
   @Max(2)
   temperature?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(86_400)
+  cacheSeconds?: number;
 }
