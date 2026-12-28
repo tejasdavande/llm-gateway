@@ -1,0 +1,47 @@
+import { ApiKeyService } from '../api-keys/api-key.service';
+import { TokenBudgetService } from '../limits/token-budget.service';
+import { CompletionRecordRepository } from './completion-record.repository';
+import { AnsweredCompletion, UsageService } from './usage.service';
+
+describe('UsageService', () => {
+  const records = { create: jest.fn(), findPage: jest.fn() };
+  const tokenBudget = { record: jest.fn() };
+  const service = new UsageService(
+    records as unknown as CompletionRecordRepository,
+    tokenBudget as unknown as TokenBudgetService,
+    { assertExists: jest.fn() } as unknown as ApiKeyService
+  );
+  const completion: AnsweredCompletion = {
+    id: 'c1',
+    requestedModel: 'openai/m',
+    provider: 'openai',
+    model: 'm-1',
+    usage: { inputTokens: 2, outputTokens: 3 },
+    cached: false,
+    latencyMs: 12,
+  };
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it('spends the budget and saves a row', async () => {
+    await service.record('key', completion);
+
+    const { usage, ...rest } = completion;
+    expect(tokenBudget.record).toHaveBeenCalledWith('key', usage);
+    expect(records.create).toHaveBeenCalledWith({ apiKeyId: 'key', ...rest, ...usage });
+  });
+
+  it('saves a cached answer without spending the budget', async () => {
+    await service.record('key', { ...completion, cached: true });
+
+    expect(tokenBudget.record).not.toHaveBeenCalled();
+    expect(records.create).toHaveBeenCalledWith(expect.objectContaining({ cached: true }));
+  });
+
+  it('does not fail the request when the row cannot be saved', async () => {
+    records.create.mockRejectedValue(new Error('postgres is down'));
+
+    await expect(service.record('key', completion)).resolves.toBeUndefined();
+    expect(tokenBudget.record).toHaveBeenCalled();
+  });
+});

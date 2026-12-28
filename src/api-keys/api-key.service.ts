@@ -65,7 +65,7 @@ export class ApiKeyService {
     return await this.apiKeys.findActiveByHash(hashToken(token));
   }
 
-  private async assertExists(id: string): Promise<void> {
+  async assertExists(id: string): Promise<void> {
     if (!(await this.apiKeys.exists(id))) {
       throw new NotFoundException('api key not found');
     }

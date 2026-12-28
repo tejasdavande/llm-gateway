@@ -11,16 +11,36 @@ datasource db {
 }
 
 model ApiKey {
-  id                 String    @id @default(uuid()) @db.Uuid
-  name               String    @db.VarChar(100)
-  keyHash            String    @unique @map("key_hash") @db.Char(64)
-  keyPrefix          String    @map("key_prefix") @db.VarChar(16)
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                 String             @id @default(uuid()) @db.Uuid
+  name               String             @db.VarChar(100)
+  keyHash            String             @unique @map("key_hash") @db.Char(64)
+  keyPrefix          String             @map("key_prefix") @db.VarChar(16)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   /// null uses RATE_LIMIT_REQUESTS_PER_MINUTE
-  requestsPerMinute  Int?      @map("requests_per_minute")
+  requestsPerMinute  Int?               @map("requests_per_minute")
   /// null means no budget
-  monthlyTokenBudget Int?      @map("monthly_token_budget")
-  revokedAt          DateTime? @map("revoked_at") @db.Timestamptz(3)
+  monthlyTokenBudget Int?               @map("monthly_token_budget")
+  revokedAt          DateTime?          @map("revoked_at") @db.Timestamptz(3)
+  completions        CompletionRecord[]
 
   @@map("api_keys")
+}
+
+model CompletionRecord {
+  /// same id as in the response
+  id             String   @id @db.Uuid
+  apiKeyId       String   @map("api_key_id") @db.Uuid
+  requestedModel String   @map("requested_model")
+  provider       String   @db.VarChar(32)
+  /// as the provider reports it
+  model          String
+  inputTokens    Int      @map("input_tokens")
+  outputTokens   Int      @map("output_tokens")
+  cached         Boolean
+  latencyMs      Int      @map("latency_ms")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  apiKey         ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@index([apiKeyId, createdAt, id])
+  @@map("completion_records")
 }

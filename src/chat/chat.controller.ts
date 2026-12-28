@@ -3,7 +3,7 @@ import { ApiKeyGuard } from '../api-keys/api-key.guard';
 import { AuthenticatedRequest } from '../api-keys/authenticated-request';
 import { RateLimitGuard } from '../limits/rate-limit.guard';
 import { TokenBudgetGuard } from '../limits/token-budget.guard';
-import { TokenBudgetService } from '../limits/token-budget.service';
+import { UsageService } from '../usage/usage.service';
 import { ChatService } from './chat.service';
 import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
 import { ChatCompletionResponseDto } from './dto/chat-completion-response.dto';
@@ -13,7 +13,7 @@ import { ChatCompletionResponseDto } from './dto/chat-completion-response.dto';
 export class ChatController {
   constructor(
     private readonly chatService: ChatService,
-    private readonly tokenBudget: TokenBudgetService
+    private readonly usage: UsageService
   ) {}
 
   @Post('completions')
@@ -22,10 +22,17 @@ export class ChatController {
     @Req() { apiKey }: AuthenticatedRequest,
     @Body() dto: ChatCompletionRequestDto
   ): Promise<ChatCompletionResponseDto> {
+    const startedAt = performance.now();
     const completion = await this.chatService.complete(dto, apiKey.id);
-    if (!completion.cached) {
-      await this.tokenBudget.record(apiKey.id, completion.usage);
-    }
+    await this.usage.record(apiKey.id, {
+      id: completion.id,
+      requestedModel: dto.model,
+      provider: completion.provider,
+      model: completion.model,
+      usage: completion.usage,
+      cached: completion.cached,
+      latencyMs: Math.round(performance.now() - startedAt),
+    });
 
     return completion;
   }

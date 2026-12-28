@@ -35,6 +35,7 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 | `GET` | `/admin/api-keys` | list keys, newest first, revoked ones included. Admin key |
 | `PATCH` | `/admin/api-keys/:id` | change a key's `requestsPerMinute` (1-100000, `null` for the default) or `monthlyTokenBudget` (1-2000000000, `null` for no budget). Admin key |
 | `GET` | `/admin/api-keys/:id/usage` | tokens the key used this month, `{ month, tokensUsed, monthlyTokenBudget }`, 503 when Redis is down. Admin key |
+| `GET` | `/admin/api-keys/:id/completions` | the key's answered requests, newest first, see below. `limit` (1-100, default 20), `before` (`nextCursor` of the last page). Admin key |
 | `DELETE` | `/admin/api-keys/:id` | revoke a key, 204. Revoking it again changes nothing. Admin key |
 
 ### API keys
@@ -65,6 +66,30 @@ A key with a `monthlyTokenBudget` is refused with 429 `monthly token budget used
 The budget is checked before the call and the tokens are added after it, because the output length isn't known in advance. The request that crosses the line still completes, and requests running at the same time can each go over, so treat the budget as a stop, not an exact cap.
 
 If Redis is down, keys with a budget get 503, since the gateway can't tell whether they may still spend. Keys without one keep working. If Redis goes down during a call, the answer is still returned and the uncounted tokens are logged.
+
+### Request records
+
+Every answered request is stored in Postgres (`completion_records`) under the `id` from its response:
+
+```json
+{
+  "completions": [
+    {
+      "id": "e16280a7-c9de-48ab-9d96-2b8f5ee14afc",
+      "requestedModel": "openai/gpt-4.1-mini",
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "usage": { "inputTokens": 9, "outputTokens": 2 },
+      "cached": false,
+      "latencyMs": 412,
+      "createdAt": "2026-12-28T09:30:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+`provider` and `model` are what answered, which differs from `requestedModel` after a fallback. `latencyMs` covers retries and fallbacks. Prompts and answers are not stored here, and failed requests are not recorded. If the row can't be written the client still gets its answer, and the failure is logged with the request id.
 
 ### Chat completions
 
