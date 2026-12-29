@@ -27,6 +27,8 @@ export class ChatController {
     await this.usage.record(apiKey.id, {
       id: completion.id,
       requestedModel: dto.model,
+      // Models are tried in order, so the one after the failed ones answered.
+      pricedModel: [dto.model, ...(dto.fallbacks ?? [])][completion.fallbackFrom.length],
       provider: completion.provider,
       model: completion.model,
       usage: completion.usage,

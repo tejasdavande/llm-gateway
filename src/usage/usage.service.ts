@@ -3,11 +3,13 @@ import { ApiKeyService } from '../api-keys/api-key.service';
 import { errorReason } from '../common/error-reason';
 import { CompletionRecord } from '../generated/prisma/client';
 import { TokenBudgetService } from '../limits/token-budget.service';
+import { PricingService } from '../pricing/pricing.service';
 import { CompletionRecordRepository } from './completion-record.repository';
 
 export interface AnsweredCompletion {
   id: string;
   requestedModel: string;
+  pricedModel: string;
   provider: string;
   model: string;
   usage: { inputTokens: number; outputTokens: number };
@@ -22,7 +24,8 @@ export class UsageService {
   constructor(
     private readonly records: CompletionRecordRepository,
     private readonly tokenBudget: TokenBudgetService,
-    private readonly apiKeys: ApiKeyService
+    private readonly apiKeys: ApiKeyService,
+    private readonly pricing: PricingService
   ) {}
 
   async record(apiKeyId: string, completion: AnsweredCompletion): Promise<void> {
@@ -46,10 +49,11 @@ export class UsageService {
 
   private async save(
     apiKeyId: string,
-    { usage, ...completion }: AnsweredCompletion
+    { usage, pricedModel, ...completion }: AnsweredCompletion
   ): Promise<void> {
     try {
-      await this.records.create({ apiKeyId, ...completion, ...usage });
+      const costUsd = completion.cached ? 0 : await this.pricing.costUsd(pricedModel, usage);
+      await this.records.create({ apiKeyId, ...completion, ...usage, costUsd });
     } catch (error) {
       this.logger.error(`completion ${completion.id} not recorded: ${errorReason(error)}`);
     }

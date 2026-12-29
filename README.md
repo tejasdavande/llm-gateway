@@ -37,6 +37,9 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 | `GET` | `/admin/api-keys/:id/usage` | tokens the key used this month, `{ month, tokensUsed, monthlyTokenBudget }`, 503 when Redis is down. Admin key |
 | `GET` | `/admin/api-keys/:id/completions` | the key's answered requests, newest first, see below. `limit` (1-100, default 20), `before` (`nextCursor` of the last page). Admin key |
 | `DELETE` | `/admin/api-keys/:id` | revoke a key, 204. Revoking it again changes nothing. Admin key |
+| `PUT` | `/admin/model-prices` | set or replace a model's price, see below. Admin key |
+| `GET` | `/admin/model-prices` | list prices by model. Admin key |
+| `DELETE` | `/admin/model-prices?model=<provider>/<model>` | remove a price, 204, or 404 if there is none. Admin key |
 
 ### API keys
 
@@ -82,6 +85,7 @@ Every answered request is stored in Postgres (`completion_records`) under the `i
       "usage": { "inputTokens": 9, "outputTokens": 2 },
       "cached": false,
       "latencyMs": 412,
+      "costUsd": "0.0000068",
       "createdAt": "2026-12-28T09:30:00.000Z"
     }
   ],
@@ -90,6 +94,22 @@ Every answered request is stored in Postgres (`completion_records`) under the `i
 ```
 
 `provider` and `model` are what answered, which differs from `requestedModel` after a fallback. `latencyMs` covers retries and fallbacks. Prompts and answers are not stored here, and failed requests are not recorded. If the row can't be written the client still gets its answer, and the failure is logged with the request id.
+
+### Model prices and cost
+
+The gateway ships without prices, because providers change them. Set them per model, in USD per million tokens with up to 6 decimals:
+
+```
+curl -X PUT http://localhost:3000/admin/model-prices -H "authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"model":"openai/gpt-4.1-mini","inputUsdPerMillion":0.4,"outputUsdPerMillion":1.6}'
+```
+
+`model` is the id clients send, not the versioned name the provider reports. Each request record then gets a `costUsd`, a decimal string so nothing is lost to floating point. After a fallback it uses the price of the model that answered.
+
+- The cost is fixed when the request is answered. Changing a price later doesn't rewrite old records.
+- `costUsd` is `null` when the model had no price, and `"0"` for a cached answer.
+- Provider discounts for cached prompt tokens are not applied, so the cost can be higher than the invoice.
 
 ### Chat completions
 

@@ -8,6 +8,7 @@ export class CompletionRecordResponseDto {
   usage: { inputTokens: number; outputTokens: number };
   cached: boolean;
   latencyMs: number;
+  costUsd: string | null;
   createdAt: Date;
 
   static fromEntity(record: CompletionRecord): CompletionRecordResponseDto {
@@ -19,6 +20,7 @@ export class CompletionRecordResponseDto {
       usage: { inputTokens: record.inputTokens, outputTokens: record.outputTokens },
       cached: record.cached,
       latencyMs: record.latencyMs,
+      costUsd: record.costUsd?.toFixed() ?? null,
       createdAt: record.createdAt,
     };
   }

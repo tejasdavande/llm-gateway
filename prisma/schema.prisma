@@ -38,9 +38,21 @@ model CompletionRecord {
   outputTokens   Int      @map("output_tokens")
   cached         Boolean
   latencyMs      Int      @map("latency_ms")
+  /// at the price when it was answered, null when the model had none
+  costUsd        Decimal? @map("cost_usd") @db.Decimal(20, 12)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   apiKey         ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
 
   @@index([apiKeyId, createdAt, id])
   @@map("completion_records")
+}
+
+model ModelPrice {
+  /// <provider>/<model> as clients send it
+  model               String   @id
+  inputUsdPerMillion  Decimal  @map("input_usd_per_million") @db.Decimal(12, 6)
+  outputUsdPerMillion Decimal  @map("output_usd_per_million") @db.Decimal(12, 6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_prices")
 }

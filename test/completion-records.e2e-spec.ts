@@ -89,8 +89,8 @@ describe('Completion records (e2e)', () => {
     };
     expect(body).toEqual({
       completions: [
-        { ...row, id: repeat.body.id, cached: true },
-        { ...row, id: first.body.id, cached: false },
+        { ...row, id: repeat.body.id, cached: true, costUsd: '0' },
+        { ...row, id: first.body.id, cached: false, costUsd: null },
       ],
       nextCursor: null,
     });
