@@ -36,6 +36,7 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 | `PATCH` | `/admin/api-keys/:id` | change a key's `requestsPerMinute` (1-100000, `null` for the default) or `monthlyTokenBudget` (1-2000000000, `null` for no budget). Admin key |
 | `GET` | `/admin/api-keys/:id/usage` | tokens the key used this month, `{ month, tokensUsed, monthlyTokenBudget }`, 503 when Redis is down. Admin key |
 | `GET` | `/admin/api-keys/:id/completions` | the key's answered requests, newest first, see below. `limit` (1-100, default 20), `before` (`nextCursor` of the last page). Admin key |
+| `GET` | `/admin/api-keys/:id/costs` | what the key spent in a UTC month, in total and per model. `month` (`YYYY-MM`, default the current one). Admin key |
 | `DELETE` | `/admin/api-keys/:id` | revoke a key, 204. Revoking it again changes nothing. Admin key |
 | `PUT` | `/admin/model-prices` | set or replace a model's price, see below. Admin key |
 | `GET` | `/admin/model-prices` | list prices by model. Admin key |
@@ -109,6 +110,7 @@ curl -X PUT http://localhost:3000/admin/model-prices -H "authorization: Bearer $
 
 - The cost is fixed when the request is answered. Changing a price later doesn't rewrite old records.
 - `costUsd` is `null` when the model had no price, and `"0"` for a cached answer.
+- `GET /admin/api-keys/:id/costs` adds the records up by the provider and model that answered, most expensive first. Requests without a price are left out of the cost and counted in `unpricedRequests`, so an incomplete total is visible. Token counts leave out cached answers.
 - Provider discounts for cached prompt tokens are not applied, so the cost can be higher than the invoice.
 
 ### Chat completions

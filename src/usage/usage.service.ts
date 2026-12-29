@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ApiKeyService } from '../api-keys/api-key.service';
 import { errorReason } from '../common/error-reason';
-import { CompletionRecord } from '../generated/prisma/client';
-import { TokenBudgetService } from '../limits/token-budget.service';
+import { CompletionRecord, Prisma } from '../generated/prisma/client';
+import { currentMonth, TokenBudgetService } from '../limits/token-budget.service';
 import { PricingService } from '../pricing/pricing.service';
+import { MonthlyCostResponseDto } from './dto/monthly-cost-response.dto';
 import { CompletionRecordRepository } from './completion-record.repository';
 
 export interface AnsweredCompletion {
@@ -45,6 +46,20 @@ export class UsageService {
     const records = found.slice(0, limit);
 
     return { records, nextCursor: found.length > limit ? records[limit - 1].id : null };
+  }
+
+  async monthlyCost(apiKeyId: string, month = currentMonth()): Promise<MonthlyCostResponseDto> {
+    await this.apiKeys.assertExists(apiKeyId);
+    const from = new Date(`${month}-01T00:00:00Z`);
+    const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
+    const rows = await this.records.sumByModel(apiKeyId, from, to);
+    const total = rows.reduce((sum, row) => sum.plus(row.costUsd), new Prisma.Decimal(0));
+
+    return {
+      month,
+      costUsd: total.toFixed(),
+      models: rows.map((row) => ({ ...row, costUsd: row.costUsd.toFixed() })),
+    };
   }
 
   private async save(
