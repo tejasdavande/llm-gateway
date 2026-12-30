@@ -56,3 +56,24 @@ model ModelPrice {
 
   @@map("model_prices")
 }
+
+model Prompt {
+  name          String          @id @db.VarChar(100)
+  activeVersion Int             @map("active_version")
+  latestVersion Int             @map("latest_version")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  versions      PromptVersion[]
+
+  @@map("prompts")
+}
+
+model PromptVersion {
+  promptName String   @map("prompt_name") @db.VarChar(100)
+  version    Int
+  template   String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  prompt     Prompt   @relation(fields: [promptName], references: [name], onDelete: Cascade)
+
+  @@id([promptName, version])
+  @@map("prompt_versions")
+}

@@ -41,6 +41,10 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 | `PUT` | `/admin/model-prices` | set or replace a model's price, see below. Admin key |
 | `GET` | `/admin/model-prices` | list prices by model. Admin key |
 | `DELETE` | `/admin/model-prices?model=<provider>/<model>` | remove a price, 204, or 404 if there is none. Admin key |
+| `POST` | `/admin/prompts/:name/versions` | add a version of a prompt from `{ "template" }`, see below. Creates the prompt if the name is new. Admin key |
+| `GET` | `/admin/prompts` | list prompts with their active and latest version. Admin key |
+| `GET` | `/admin/prompts/:name` | one prompt with all its versions, newest first. Admin key |
+| `PUT` | `/admin/prompts/:name/active-version` | make `{ "version" }` the active one, 204, or 404 if it doesn't exist. Admin key |
 
 ### API keys
 
@@ -112,6 +116,20 @@ curl -X PUT http://localhost:3000/admin/model-prices -H "authorization: Bearer $
 - `costUsd` is `null` when the model had no price, and `"0"` for a cached answer.
 - `GET /admin/api-keys/:id/costs` adds the records up by the provider and model that answered, most expensive first. Requests without a price are left out of the cost and counted in `unpricedRequests`, so an incomplete total is visible. Token counts leave out cached answers.
 - Provider discounts for cached prompt tokens are not applied, so the cost can be higher than the invoice.
+
+### Prompt versions
+
+A prompt has a name (lowercase letters, digits, `-` and `_`, up to 100 characters) and numbered versions:
+
+```
+curl -X POST http://localhost:3000/admin/prompts/support-reply/versions \
+  -H "authorization: Bearer $ADMIN_API_KEY" -H 'content-type: application/json' \
+  -d '{"template":"You answer support questions about {{product}}. Reply in {{language}}."}'
+```
+
+- A version never changes once added. An edit is a new version, numbered one higher.
+- The first version is active straight away. Later ones only become active through `PUT /admin/prompts/:name/active-version`, which also rolls back to an older one.
+- `{{name}}` marks a variable (letters, digits and `_`, not starting with a digit). The response lists the ones it found in `variables`. Any other braces are plain text.
 
 ### Chat completions
 
