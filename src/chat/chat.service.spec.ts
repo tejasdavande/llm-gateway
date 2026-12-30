@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { LlmProvider } from '../providers/llm-provider';
 import { ProviderError } from '../providers/provider.error';
 import { ProviderRegistry } from '../providers/provider-registry';
+import { PromptService } from '../prompts/prompt.service';
 import { ChatService } from './chat.service';
 import { CompletionCacheService } from './completion-cache.service';
 
@@ -10,6 +11,7 @@ describe('ChatService', () => {
   let provider: { name: string; enabled: boolean; complete: jest.Mock };
   let anthropic: { name: string; enabled: boolean; complete: jest.Mock };
   let service: ChatService;
+  const prompts = { render: jest.fn() };
   const cache = { get: jest.fn(), set: jest.fn() };
   let registry: Pick<ProviderRegistry, 'get' | 'names'>;
 
@@ -22,6 +24,7 @@ describe('ChatService', () => {
     return new ChatService(
       registry as ProviderRegistry,
       cache as unknown as CompletionCacheService,
+      prompts as unknown as PromptService,
       config
     );
   };

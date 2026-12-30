@@ -15,6 +15,7 @@ export interface AnsweredCompletion {
   model: string;
   usage: { inputTokens: number; outputTokens: number };
   cached: boolean;
+  prompt: { name: string; version: number } | null;
   latencyMs: number;
 }
 
@@ -64,11 +65,18 @@ export class UsageService {
 
   private async save(
     apiKeyId: string,
-    { usage, pricedModel, ...completion }: AnsweredCompletion
+    { usage, pricedModel, prompt, ...completion }: AnsweredCompletion
   ): Promise<void> {
     try {
       const costUsd = completion.cached ? 0 : await this.pricing.costUsd(pricedModel, usage);
-      await this.records.create({ apiKeyId, ...completion, ...usage, costUsd });
+      await this.records.create({
+        apiKeyId,
+        ...completion,
+        ...usage,
+        costUsd,
+        promptName: prompt?.name,
+        promptVersion: prompt?.version,
+      });
     } catch (error) {
       this.logger.error(`completion ${completion.id} not recorded: ${errorReason(error)}`);
     }

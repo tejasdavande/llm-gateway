@@ -29,6 +29,20 @@ export class PromptRepository {
     return count > 0;
   }
 
+  async findActiveVersion(name: string): Promise<number | null> {
+    const prompt = await this.prisma.prompt.findUnique({
+      where: { name },
+      select: { activeVersion: true },
+    });
+    return prompt?.activeVersion ?? null;
+  }
+
+  async findVersion(promptName: string, version: number): Promise<PromptVersion | null> {
+    return await this.prisma.promptVersion.findUnique({
+      where: { promptName_version: { promptName, version } },
+    });
+  }
+
   async findAll(): Promise<Prompt[]> {
     return await this.prisma.prompt.findMany({ orderBy: { name: 'asc' } });
   }

@@ -9,6 +9,7 @@ export class CompletionRecordResponseDto {
   cached: boolean;
   latencyMs: number;
   costUsd: string | null;
+  prompt: { name: string; version: number } | null;
   createdAt: Date;
 
   static fromEntity(record: CompletionRecord): CompletionRecordResponseDto {
@@ -21,6 +22,10 @@ export class CompletionRecordResponseDto {
       cached: record.cached,
       latencyMs: record.latencyMs,
       costUsd: record.costUsd?.toFixed() ?? null,
+      prompt:
+        record.promptName !== null && record.promptVersion !== null
+          ? { name: record.promptName, version: record.promptVersion }
+          : null,
       createdAt: record.createdAt,
     };
   }

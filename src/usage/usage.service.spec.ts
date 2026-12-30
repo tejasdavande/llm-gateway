@@ -23,6 +23,7 @@ describe('UsageService', () => {
     usage: { inputTokens: 2, outputTokens: 3 },
     cached: false,
     latencyMs: 12,
+    prompt: { name: 'greeting', version: 2 },
   };
 
   beforeEach(() => jest.resetAllMocks());
@@ -32,7 +33,7 @@ describe('UsageService', () => {
 
     await service.record('key', completion);
 
-    const { usage, pricedModel, ...rest } = completion;
+    const { usage, pricedModel, prompt, ...rest } = completion;
     expect(pricing.costUsd).toHaveBeenCalledWith(pricedModel, usage);
     expect(tokenBudget.record).toHaveBeenCalledWith('key', usage);
     expect(records.create).toHaveBeenCalledWith({
@@ -40,6 +41,8 @@ describe('UsageService', () => {
       ...rest,
       ...usage,
       costUsd: 0.5,
+      promptName: prompt?.name,
+      promptVersion: prompt?.version,
     });
   });
 

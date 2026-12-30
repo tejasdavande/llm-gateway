@@ -6,6 +6,7 @@ import {
   IsArray,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -13,6 +14,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { PromptReferenceDto } from '../../prompts/dto/prompt-reference.dto';
 import { MODEL_ID_PATTERN } from '../model-id';
 import { ChatMessageDto } from './chat-message.dto';
 
@@ -27,6 +29,12 @@ export class ChatCompletionRequestDto {
   @ValidateNested({ each: true })
   @Type(() => ChatMessageDto)
   messages: ChatMessageDto[];
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PromptReferenceDto)
+  prompt?: PromptReferenceDto;
 
   @IsOptional()
   @IsArray()

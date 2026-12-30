@@ -69,6 +69,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
       usage: { inputTokens: 4, outputTokens: 5 },
       fallbackFrom: [],
       cached: false,
+      prompt: null,
     });
     expect(fake.chatRequests.at(-1)).toEqual({
       model: 'gpt-4.1-mini',
@@ -112,6 +113,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
       usage: { inputTokens: 4, outputTokens: 5 },
       fallbackFrom: [],
       cached: false,
+      prompt: null,
     });
     expect(claude.requests.at(-1)).toEqual({
       model: 'claude-sonnet-5-5',

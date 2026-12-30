@@ -9,4 +9,5 @@ export class ChatCompletionResponseDto {
   usage: { inputTokens: number; outputTokens: number };
   fallbackFrom: string[];
   cached: boolean;
+  prompt: { name: string; version: number } | null;
 }

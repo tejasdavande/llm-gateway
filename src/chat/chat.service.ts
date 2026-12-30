@@ -3,9 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { errorReason } from '../common/error-reason';
-import { CompletionRequest, CompletionResult, LlmProvider } from '../providers/llm-provider';
+import {
+  ChatMessage,
+  CompletionRequest,
+  CompletionResult,
+  LlmProvider,
+} from '../providers/llm-provider';
 import { ProviderError } from '../providers/provider.error';
 import { ProviderRegistry } from '../providers/provider-registry';
+import { PromptService } from '../prompts/prompt.service';
 import { backoffDelayMs } from './backoff';
 import { completionCacheKey, CompletionCacheService } from './completion-cache.service';
 import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
@@ -31,6 +37,7 @@ export class ChatService {
   constructor(
     private readonly providers: ProviderRegistry,
     private readonly cache: CompletionCacheService,
+    private readonly prompts: PromptService,
     config: ConfigService
   ) {
     this.maxRetries = config.getOrThrow<number>('PROVIDER_MAX_RETRIES');
@@ -42,6 +49,11 @@ export class ChatService {
     apiKeyId: string
   ): Promise<ChatCompletionResponseDto> {
     const targets = [dto.model, ...(dto.fallbacks ?? [])].map((id) => this.resolve(id));
+    const rendered = dto.prompt ? await this.prompts.render(dto.prompt) : null;
+    const prompt = rendered && { name: rendered.name, version: rendered.version };
+    const messages: ChatMessage[] = rendered
+      ? [{ role: 'system', content: rendered.text }, ...dto.messages]
+      : dto.messages;
     const fallbackFrom: string[] = [];
 
     for (const [index, target] of targets.entries()) {
@@ -49,9 +61,9 @@ export class ChatService {
       const next = targets[index + 1];
 
       try {
-        const result = await this.completeWithCache(target, dto, apiKeyId);
+        const result = await this.completeWithCache(target, { ...dto, messages }, apiKeyId);
 
-        return { id: randomUUID(), provider: name, ...result, fallbackFrom };
+        return { id: randomUUID(), provider: name, ...result, fallbackFrom, prompt };
       } catch (error) {
         if (!(error instanceof ProviderError)) {
           throw error;

@@ -40,6 +40,8 @@ model CompletionRecord {
   latencyMs      Int      @map("latency_ms")
   /// at the price when it was answered, null when the model had none
   costUsd        Decimal? @map("cost_usd") @db.Decimal(20, 12)
+  promptName     String?  @map("prompt_name") @db.VarChar(100)
+  promptVersion  Int?     @map("prompt_version")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   apiKey         ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
 

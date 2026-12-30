@@ -85,6 +85,7 @@ describe('Completion records (e2e)', () => {
       model: 'gpt-4.1-mini-fake',
       usage: { inputTokens: 2, outputTokens: 5 },
       latencyMs: expect.any(Number),
+      prompt: null,
       createdAt: expect.any(String),
     };
     expect(body).toEqual({

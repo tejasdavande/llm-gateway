@@ -33,6 +33,7 @@ export class ChatController {
       model: completion.model,
       usage: completion.usage,
       cached: completion.cached,
+      prompt: completion.prompt,
       latencyMs: Math.round(performance.now() - startedAt),
     });
 

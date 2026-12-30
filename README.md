@@ -91,6 +91,7 @@ Every answered request is stored in Postgres (`completion_records`) under the `i
       "cached": false,
       "latencyMs": 412,
       "costUsd": "0.0000068",
+      "prompt": { "name": "support-reply", "version": 2 },
       "createdAt": "2026-12-28T09:30:00.000Z"
     }
   ],
@@ -98,7 +99,7 @@ Every answered request is stored in Postgres (`completion_records`) under the `i
 }
 ```
 
-`provider` and `model` are what answered, which differs from `requestedModel` after a fallback. `latencyMs` covers retries and fallbacks. Prompts and answers are not stored here, and failed requests are not recorded. If the row can't be written the client still gets its answer, and the failure is logged with the request id.
+`provider` and `model` are what answered, which differs from `requestedModel` after a fallback. `latencyMs` covers retries and fallbacks. `prompt` is the stored prompt version the request used, or `null`. Prompts and answers are not stored here, and failed requests are not recorded. If the row can't be written the client still gets its answer, and the failure is logged with the request id.
 
 ### Model prices and cost
 
@@ -148,17 +149,32 @@ curl -X POST http://localhost:3000/v1/chat/completions -H "authorization: Bearer
   "finishReason": "stop",
   "usage": { "inputTokens": 9, "outputTokens": 2 },
   "fallbackFrom": [],
-  "cached": false
+  "cached": false,
+  "prompt": null
 }
 ```
 
-`model` is `<provider>/<model>`, with `openai`, `anthropic` or `ollama` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`, `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5` and `ollama/llama3.2:3b` calls the `llama3.2:3b` model pulled into Ollama. An unknown provider gets a 400 that lists the valid ones. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000), `temperature` (0-2), `fallbacks` and `cacheSeconds` (see below) are optional.
+`model` is `<provider>/<model>`, with `openai`, `anthropic` or `ollama` as the provider. The part after the first slash goes to the provider unchanged, so `openai/gpt-4.1-mini` calls OpenAI's `gpt-4.1-mini`, `anthropic/claude-sonnet-5-5` calls Anthropic's `claude-sonnet-5-5` and `ollama/llama3.2:3b` calls the `llama3.2:3b` model pulled into Ollama. An unknown provider gets a 400 that lists the valid ones. The response `model` is the exact version the provider reports. `messages` takes 1-500 `system`/`user`/`assistant` messages, `maxTokens` (1-128000), `temperature` (0-2), `fallbacks`, `cacheSeconds` and `prompt` (see below) are optional.
 
 The response has the same shape for every provider: `finishReason` is `stop`, `length`, `content_filter` or `other`, and `usage` counts input and output tokens as the provider reports them.
 
 A provider is on when its key is set (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), and Ollama when `OLLAMA_BASE_URL` is (its OpenAI-compatible API, e.g. `http://localhost:11434/v1`). `OPENAI_BASE_URL` points the OpenAI provider at any other OpenAI-compatible server. Requests time out after `PROVIDER_TIMEOUT_MS` (default 60s).
 
 Failures that can pass on their own (connection errors, timeouts, 408, 409, 429, 5xx including Anthropic's 529 overloaded) are retried up to `PROVIDER_MAX_RETRIES` times (default 2). Before retry `n` (from 0) the gateway waits a random time between half and all of `PROVIDER_RETRY_BASE_MS * 2^n` (default base 500ms), so with the defaults the waits are about 250-500ms and 500-1000ms. Requests the provider rejects (400, 404, 422) and a rejected gateway key (401, 403) fail at once. Each try gets the full timeout, so the worst case is `(PROVIDER_MAX_RETRIES + 1) * PROVIDER_TIMEOUT_MS` plus the waits.
+
+#### Using a stored prompt
+
+```json
+{
+  "model": "openai/gpt-4.1-mini",
+  "prompt": { "name": "support-reply", "variables": { "product": "Larkspur", "language": "Hindi" } },
+  "messages": [{ "role": "user", "content": "How do I reset my password?" }]
+}
+```
+
+The filled-in template is sent as the first `system` message, before everything in `messages`. Without a `version` the active one is used, so activating another version changes the prompt for every client that doesn't pin one. The response's `prompt` says which version was used. Any client key can use any prompt.
+
+Every variable in the template needs a string value, and a name the template doesn't have is refused, so a typo is a 400 instead of a prompt with a hole in it. Values go in as they are: a `{{name}}` inside a value is not filled again.
 
 #### Response cache
 
@@ -210,7 +226,7 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 | the key has used up its monthly token budget | 429, with `retry-after` |
 | Redis is down and the key has a token budget | 503 |
 | Postgres is down, so the key can't be checked | 503 |
-| invalid body, model without a provider prefix, unknown provider, provider not configured | 400 |
+| invalid body, model without a provider prefix, unknown provider, provider not configured, unknown prompt or version, missing or extra prompt variables | 400 |
 | the provider rejects the request (400, 404 for an unknown model or one Ollama hasn't pulled, 422) | 400, with the provider's message |
 | the provider (and every fallback) fails, times out, is overloaded or rate limits on every try, or rejects the gateway's key | 502 |
 
