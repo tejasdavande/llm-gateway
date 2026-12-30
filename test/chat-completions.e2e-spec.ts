@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
@@ -15,7 +15,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
   const fake = new FakeOpenAi();
   const claude = new FakeAnthropic();
   const ollama = new FakeOpenAi();
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let apiKey: { id: string; token: string };
 
   const complete = (body: object) =>
@@ -35,7 +35,7 @@ describe('POST /v1/chat/completions (e2e)', () => {
       .useValue(new OpenAI({ apiKey: 'ollama', baseURL: ollama.baseUrl, maxRetries: 0 }))
       .compile();
 
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
 
@@ -79,6 +79,18 @@ describe('POST /v1/chat/completions (e2e)', () => {
       max_completion_tokens: 64,
       temperature: 0,
     });
+  });
+
+  it('accepts a prompt as long as a message may be, and refuses a body over 5 MB', async () => {
+    const ask = (length: number) =>
+      complete({
+        model: 'openai/gpt-4.1-mini',
+        messages: [{ role: 'user', content: 'a'.repeat(length) }],
+      });
+
+    await ask(200_000).expect(200);
+    expect(fake.chatRequests.at(-1)?.messages[0].content).toHaveLength(200_000);
+    await ask(5 * 1024 * 1024).expect(413);
   });
 
   it('answers through anthropic in the same response shape', async () => {

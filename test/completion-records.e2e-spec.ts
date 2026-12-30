@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import Anthropic from '@anthropic-ai/sdk';
 import Redis from 'ioredis';
@@ -15,7 +15,7 @@ describe('Completion records (e2e)', () => {
   const fake = new FakeOpenAi();
   const claude = new FakeAnthropic();
   const createdIds: string[] = [];
-  let app: INestApplication;
+  let app: NestExpressApplication;
 
   const createKey = async () => {
     const { apiKey, token } = await app
@@ -48,7 +48,7 @@ describe('Completion records (e2e)', () => {
       .overrideProvider(Anthropic)
       .useValue(new Anthropic({ apiKey: 'sk-ant-test', baseURL: claude.baseUrl, maxRetries: 0 }))
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
     while (app.get(Redis).status !== 'ready') {

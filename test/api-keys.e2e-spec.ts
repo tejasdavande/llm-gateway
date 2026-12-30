@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import OpenAI from 'openai';
 import request from 'supertest';
@@ -11,7 +11,7 @@ describe('API keys (e2e)', () => {
   const fake = new FakeOpenAi();
   const adminKey = process.env.ADMIN_API_KEY as string;
   const createdIds: string[] = [];
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let prisma: PrismaService;
 
   const asAdmin = (method: 'get' | 'post' | 'patch' | 'delete', path = '') =>
@@ -43,7 +43,7 @@ describe('API keys (e2e)', () => {
       .useValue(new OpenAI({ apiKey: 'sk-test', baseURL: fake.baseUrl, maxRetries: 0 }))
       .compile();
 
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
     prisma = app.get(PrismaService);

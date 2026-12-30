@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -10,7 +10,7 @@ import { setupApp } from '../src/setup-app';
 
 describe('Monthly cost report (e2e)', () => {
   const createdIds: string[] = [];
-  let app: INestApplication;
+  let app: NestExpressApplication;
 
   const createKey = async () => {
     const { apiKey } = await app.get(ApiKeyService).create({ name: 'monthly-cost-e2e' });
@@ -45,7 +45,7 @@ describe('Monthly cost report (e2e)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
   });

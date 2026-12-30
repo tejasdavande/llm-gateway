@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -8,7 +8,7 @@ import { setupApp } from '../src/setup-app';
 
 describe('Prompt versions (e2e)', () => {
   const suffix = randomUUID();
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let name: string;
 
   const admin = (method: 'get' | 'put' | 'post', path = '') =>
@@ -21,7 +21,7 @@ describe('Prompt versions (e2e)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.listen(0);
   });

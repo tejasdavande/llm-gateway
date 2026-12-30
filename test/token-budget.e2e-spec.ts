@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
 import OpenAI from 'openai';
@@ -12,7 +12,7 @@ import { FakeOpenAi } from './fake-openai';
 describe('Token budgets (e2e)', () => {
   const fake = new FakeOpenAi();
   const createdIds: string[] = [];
-  let app: INestApplication;
+  let app: NestExpressApplication;
 
   const createKey = async (monthlyTokenBudget?: number) => {
     const { apiKey, token } = await app
@@ -40,7 +40,7 @@ describe('Token budgets (e2e)', () => {
       .overrideProvider(OpenAI)
       .useValue(new OpenAI({ apiKey: 'sk-test', baseURL: fake.baseUrl, maxRetries: 0 }))
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
     while (app.get(Redis).status !== 'ready') {

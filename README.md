@@ -205,6 +205,7 @@ Other finish reasons (tool calls, a paused turn) come back as `other`.
 | Case | Status |
 |---|---|
 | missing, unknown or revoked API key | 401 |
+| body larger than 5 MB | 413 |
 | the key is over its rate limit | 429, with `retry-after` |
 | the key has used up its monthly token budget | 429, with `retry-after` |
 | Redis is down and the key has a token budget | 503 |

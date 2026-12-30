@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
 import OpenAI from 'openai';
@@ -12,14 +12,14 @@ import { FakeOpenAi } from './fake-openai';
 describe('Rate limits (e2e)', () => {
   const fake = new FakeOpenAi();
   const createdIds: string[] = [];
-  let apps: INestApplication[];
+  let apps: NestExpressApplication[];
 
   const boot = async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(OpenAI)
       .useValue(new OpenAI({ apiKey: 'sk-test', baseURL: fake.baseUrl, maxRetries: 0 }))
       .compile();
-    const app = moduleRef.createNestApplication();
+    const app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
     while (app.get(Redis).status !== 'ready') {

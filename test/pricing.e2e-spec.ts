@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +18,7 @@ describe('Model prices and request cost (e2e)', () => {
   const suffix = randomUUID();
   const openaiModel = `openai/priced-${suffix}`;
   const claudeModel = `anthropic/priced-${suffix}`;
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let key: { id: string; token: string };
 
   const admin = (method: 'get' | 'put' | 'delete', path: string) =>
@@ -50,7 +50,7 @@ describe('Model prices and request cost (e2e)', () => {
       .overrideProvider(Anthropic)
       .useValue(new Anthropic({ apiKey: 'sk-ant-test', baseURL: claude.baseUrl, maxRetries: 0 }))
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
     setupApp(app);
     await app.init();
     while (app.get(Redis).status !== 'ready') {
