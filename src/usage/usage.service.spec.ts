@@ -22,6 +22,7 @@ describe('UsageService', () => {
     model: 'm-1',
     usage: { inputTokens: 2, outputTokens: 3 },
     cached: false,
+    interrupted: false,
     latencyMs: 12,
     prompt: { name: 'greeting', version: 2 },
   };

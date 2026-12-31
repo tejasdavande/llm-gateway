@@ -15,6 +15,8 @@ export interface AnsweredCompletion {
   model: string;
   usage: { inputTokens: number; outputTokens: number };
   cached: boolean;
+  /** a stream that broke or lost its client, so the usage may be an estimate */
+  interrupted: boolean;
   prompt: { name: string; version: number } | null;
   latencyMs: number;
 }

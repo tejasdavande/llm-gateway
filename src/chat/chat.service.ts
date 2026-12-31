@@ -14,12 +14,23 @@ import { ProviderRegistry } from '../providers/provider-registry';
 import { PromptService } from '../prompts/prompt.service';
 import { backoffDelayMs } from './backoff';
 import { completionCacheKey, CompletionCacheService } from './completion-cache.service';
+import { CompletionStream, replay } from './completion-stream';
 import { ChatCompletionRequestDto } from './dto/chat-completion-request.dto';
 import { ChatCompletionResponseDto } from './dto/chat-completion-response.dto';
 import { parseModelId } from './model-id';
 
 const REJECTED_REQUEST_STATUSES = new Set([400, 422]);
 const UNKNOWN_MODEL_STATUS = 404;
+
+export interface ChatStream {
+  id: string;
+  provider: string;
+  pricedModel: string;
+  fallbackFrom: string[];
+  prompt: { name: string; version: number } | null;
+  cached: boolean;
+  answer: CompletionStream;
+}
 
 interface Target {
   id: string;
@@ -48,12 +59,53 @@ export class ChatService {
     dto: ChatCompletionRequestDto,
     apiKeyId: string
   ): Promise<ChatCompletionResponseDto> {
+    const { targets, prompt, messages } = await this.prepare(dto);
+    const { target, answer, fallbackFrom } = await this.callFirstAvailable(targets, (target) =>
+      this.completeWithCache(target, { ...dto, messages }, apiKeyId)
+    );
+
+    return { id: randomUUID(), provider: target.provider.name, ...answer, fallbackFrom, prompt };
+  }
+
+  /** Retries and falls back like `complete`, but only until the first text has arrived. */
+  async stream(
+    dto: ChatCompletionRequestDto,
+    apiKeyId: string,
+    signal: AbortSignal
+  ): Promise<ChatStream> {
+    const { targets, prompt, messages } = await this.prepare(dto);
+    const { target, answer, fallbackFrom } = await this.callFirstAvailable(
+      targets,
+      (target) => this.streamWithCache(target, { ...dto, messages }, apiKeyId, signal),
+      signal
+    );
+
+    return {
+      id: randomUUID(),
+      provider: target.provider.name,
+      pricedModel: target.id,
+      fallbackFrom,
+      prompt,
+      ...answer,
+    };
+  }
+
+  private async prepare(dto: ChatCompletionRequestDto) {
     const targets = [dto.model, ...(dto.fallbacks ?? [])].map((id) => this.resolve(id));
     const rendered = dto.prompt ? await this.prompts.render(dto.prompt) : null;
     const prompt = rendered && { name: rendered.name, version: rendered.version };
     const messages: ChatMessage[] = rendered
       ? [{ role: 'system', content: rendered.text }, ...dto.messages]
       : dto.messages;
+
+    return { targets, prompt, messages };
+  }
+
+  private async callFirstAvailable<T>(
+    targets: Target[],
+    call: (target: Target) => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<{ target: Target; answer: T; fallbackFrom: string[] }> {
     const fallbackFrom: string[] = [];
 
     for (const [index, target] of targets.entries()) {
@@ -61,11 +113,9 @@ export class ChatService {
       const next = targets[index + 1];
 
       try {
-        const result = await this.completeWithCache(target, { ...dto, messages }, apiKeyId);
-
-        return { id: randomUUID(), provider: name, ...result, fallbackFrom, prompt };
+        return { target, answer: await call(target), fallbackFrom };
       } catch (error) {
-        if (!(error instanceof ProviderError)) {
+        if (!(error instanceof ProviderError) || signal?.aborted) {
           throw error;
         }
         // A request the provider calls invalid would be invalid anywhere, but an unknown model
@@ -117,7 +167,10 @@ export class ChatService {
   ): Promise<CompletionResult & { cached: boolean }> {
     const request: CompletionRequest = { model, messages, maxTokens, temperature };
     if (cacheSeconds === undefined || cacheSeconds === null) {
-      return { ...(await this.completeWithRetries(provider, request)), cached: false };
+      return {
+        ...(await this.withRetries(provider, () => provider.complete(request))),
+        cached: false,
+      };
     }
 
     const key = completionCacheKey(apiKeyId, provider.name, request);
@@ -126,21 +179,56 @@ export class ChatService {
       return { ...hit, cached: true };
     }
 
-    const result = await this.completeWithRetries(provider, request);
+    const result = await this.withRetries(provider, () => provider.complete(request));
     await this.cache.set(key, result, cacheSeconds);
 
     return { ...result, cached: false };
   }
 
-  private async completeWithRetries(
+  private async streamWithCache(
+    { provider, model }: Target,
+    { messages, maxTokens, temperature, cacheSeconds }: ChatCompletionRequestDto,
+    apiKeyId: string,
+    signal: AbortSignal
+  ): Promise<{ answer: CompletionStream; cached: boolean }> {
+    const request: CompletionRequest = { model, messages, maxTokens, temperature };
+    const open = (onFinished?: (result: CompletionResult) => Promise<void>) =>
+      this.withRetries(
+        provider,
+        () => CompletionStream.open(provider.stream(request, signal), request, onFinished),
+        signal
+      );
+    if (cacheSeconds === undefined || cacheSeconds === null) {
+      return { answer: await open(), cached: false };
+    }
+
+    const key = completionCacheKey(apiKeyId, provider.name, request);
+    const hit = await this.cache.get(key, cacheSeconds);
+    if (hit) {
+      return { answer: await CompletionStream.open(replay(hit), request), cached: true };
+    }
+
+    return {
+      answer: await open((result) => this.cache.set(key, result, cacheSeconds)),
+      cached: false,
+    };
+  }
+
+  private async withRetries<T>(
     provider: LlmProvider,
-    request: CompletionRequest
-  ): Promise<CompletionResult> {
+    call: () => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> {
     for (let retry = 0; ; retry++) {
       try {
-        return await provider.complete(request);
+        return await call();
       } catch (error) {
-        if (!(error instanceof ProviderError) || !error.retryable || retry >= this.maxRetries) {
+        if (
+          !(error instanceof ProviderError) ||
+          !error.retryable ||
+          retry >= this.maxRetries ||
+          signal?.aborted
+        ) {
           throw error;
         }
 
@@ -148,7 +236,7 @@ export class ChatService {
         this.logger.warn(
           `${provider.name} failed (attempt ${retry + 1} of ${this.maxRetries + 1}), retrying in ${delay}ms: ${errorReason(error)}`
         );
-        await sleep(delay);
+        await sleep(delay, undefined, { signal });
       }
     }
   }

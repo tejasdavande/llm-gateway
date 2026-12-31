@@ -6,11 +6,12 @@ import { ProvidersModule } from '../providers/providers.module';
 import { UsageModule } from '../usage/usage.module';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
+import { ChatStreamService } from './chat-stream.service';
 import { CompletionCacheService } from './completion-cache.service';
 
 @Module({
   imports: [ProvidersModule, ApiKeysModule, LimitsModule, UsageModule, PromptsModule],
   controllers: [ChatController],
-  providers: [ChatService, CompletionCacheService],
+  providers: [ChatService, ChatStreamService, CompletionCacheService],
 })
 export class ChatModule {}

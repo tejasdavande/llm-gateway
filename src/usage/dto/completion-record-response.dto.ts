@@ -7,6 +7,7 @@ export class CompletionRecordResponseDto {
   model: string;
   usage: { inputTokens: number; outputTokens: number };
   cached: boolean;
+  interrupted: boolean;
   latencyMs: number;
   costUsd: string | null;
   prompt: { name: string; version: number } | null;
@@ -20,6 +21,7 @@ export class CompletionRecordResponseDto {
       model: record.model,
       usage: { inputTokens: record.inputTokens, outputTokens: record.outputTokens },
       cached: record.cached,
+      interrupted: record.interrupted,
       latencyMs: record.latencyMs,
       costUsd: record.costUsd?.toFixed() ?? null,
       prompt:

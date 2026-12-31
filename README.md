@@ -31,6 +31,7 @@ Or run the API in Docker too: `cp .env.example .env && docker compose up --build
 |---|---|---|
 | `GET` | `/health` | 200 when Redis answers a ping and Postgres a `SELECT 1`, each within 1s, else 503 |
 | `POST` | `/v1/chat/completions` | one chat completion from the provider named in `model`, see below. Needs a client API key |
+| `POST` | `/v1/chat/completions/stream` | the same request, answered as server-sent events, see [Streaming](#streaming). Needs a client API key |
 | `POST` | `/admin/api-keys` | create a client key from `{ "name", "requestsPerMinute"?, "monthlyTokenBudget"? }` (name 1-100 characters). Admin key |
 | `GET` | `/admin/api-keys` | list keys, newest first, revoked ones included. Admin key |
 | `PATCH` | `/admin/api-keys/:id` | change a key's `requestsPerMinute` (1-100000, `null` for the default) or `monthlyTokenBudget` (1-2000000000, `null` for no budget). Admin key |
@@ -89,6 +90,7 @@ Every answered request is stored in Postgres (`completion_records`) under the `i
       "model": "gpt-4.1-mini-2025-04-14",
       "usage": { "inputTokens": 9, "outputTokens": 2 },
       "cached": false,
+      "interrupted": false,
       "latencyMs": 412,
       "costUsd": "0.0000068",
       "prompt": { "name": "support-reply", "version": 2 },
@@ -99,7 +101,7 @@ Every answered request is stored in Postgres (`completion_records`) under the `i
 }
 ```
 
-`provider` and `model` are what answered, which differs from `requestedModel` after a fallback. `latencyMs` covers retries and fallbacks. `prompt` is the stored prompt version the request used, or `null`. Prompts and answers are not stored here, and failed requests are not recorded. If the row can't be written the client still gets its answer, and the failure is logged with the request id.
+`provider` and `model` are what answered, which differs from `requestedModel` after a fallback. `latencyMs` covers retries and fallbacks. `prompt` is the stored prompt version the request used, or `null`. `interrupted` marks a stream that broke or lost its client, whose `usage` may be an estimate. Prompts and answers are not stored here, and failed requests are not recorded. If the row can't be written the client still gets its answer, and the failure is logged with the request id.
 
 ### Model prices and cost
 
@@ -205,6 +207,31 @@ Every model in the chain is checked before anything is called, so an unknown or 
 | 400, 422 (the request itself is invalid) | no, 400 at once |
 
 When every model fails the gateway answers 502 `all models failed: <model ids>`.
+
+### Streaming
+
+`POST /v1/chat/completions/stream` takes the same body and sends server-sent events:
+
+```
+event: start
+data: {"id":"e16280a7-c9de-48ab-9d96-2b8f5ee14afc","provider":"openai","fallbackFrom":[],"cached":false,"prompt":null}
+
+event: delta
+data: {"text":"Hel"}
+
+event: delta
+data: {"text":"lo!"}
+
+event: done
+data: {"model":"gpt-4.1-mini-2025-04-14","finishReason":"stop","usage":{"inputTokens":9,"outputTokens":2}}
+```
+
+The response starts when the first text arrives. Until then retries and fallbacks work as usual, and errors are the same JSON errors as on the plain endpoint. Once text has been sent the gateway can't switch models without mixing two answers, so a later failure ends the stream with an `error` event (`{"message"}`) instead of `done`.
+
+- When the client disconnects, the provider call is aborted.
+- A stream that broke or lost its client is still recorded, with `interrupted: true`, and its tokens still count towards the budget. The provider only reports the final usage at the end of a stream, so for these the missing counts are estimated at 4 characters per token. A client that leaves before the first text is not recorded.
+- A stream that sends nothing for `PROVIDER_TIMEOUT_MS` counts as failed.
+- `cacheSeconds` works here too, and both endpoints share the entries. A cached answer comes as one `delta`. Only finished streams are stored.
 
 What differs per provider:
 

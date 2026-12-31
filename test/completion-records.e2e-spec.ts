@@ -86,6 +86,7 @@ describe('Completion records (e2e)', () => {
       usage: { inputTokens: 2, outputTokens: 5 },
       latencyMs: expect.any(Number),
       prompt: null,
+      interrupted: false,
       createdAt: expect.any(String),
     };
     expect(body).toEqual({
